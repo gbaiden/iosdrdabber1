@@ -20,7 +20,11 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "cap:sync": "cd capacitor && npm install && npx cap sync",
+    "cap:ios": "cd capacitor && npx cap open ios",
+    "cap:android": "cd capacitor && npx cap open android",
+    "cap:copy": "cd capacitor && npx cap copy"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
