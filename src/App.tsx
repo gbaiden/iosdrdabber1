@@ -289,14 +289,14 @@ export default function App() {
 
   // ---- Actions ----
   const handleFire = useCallback(() => {
-    if (state.heating) {
+    if (bluetoothService.getState().heating) {
       stopHeat();
     } else if (stealthFireEnabled) {
       stealthFire();
     } else {
       startHeat();
     }
-  }, [state.heating, stealthFireEnabled, startHeat, stopHeat, stealthFire]);
+  }, [stealthFireEnabled, startHeat, stopHeat, stealthFire]);
 
 
 

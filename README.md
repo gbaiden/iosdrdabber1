@@ -1,6 +1,12 @@
-# Dr. Dabber Switch 2 - BLE Protocol
+# Dr. Dabber Switch 2 - Custom Web Controller
+
+Web-based controller for the Dr. Dabber Switch 2 (and Switch Go) using Web Bluetooth. Built with React + Vite + TypeScript.
 
 **For educational purposes only. No warranty. Use at your own risk.**
+
+---
+
+## BLE Protocol
 
 ## Service & Characteristics
 
@@ -82,11 +88,11 @@ b9 14 00 [profile] [00] [01] [light_mode] [01] [auto_shutoff] [0f] [heat] [hapti
 | Byte | Field | Notes |
 |------|-------|-------|
 | 3 | Profile | 1-5 |
-| 6 | Light mode | 0x00-0x15 |
+| 6 | Light mode | 0x00-0x1c |
 | 8 | Auto shutoff | Minutes |
-| 10 | Heat flag | 0xaa = heating, 0x00 = stop |
-| 11 | Haptic flag | 0xaa = on, 0x00 = off |
-| 12 | Add time flag | 0x01 = add 10s |
+| 10 | Session control | 0xaa = heating/start, 0x00 = stop |
+| 11 | Haptic feedback | 0xaa = on, 0x00 = off |
+| 12 | Session extend | Cumulative count 0-9 (+10s each) |
 | 13 | Brightness | 0-100 |
 
 To switch profiles: send b9 with the target profile byte. To start heat: set byte 10 = 0xaa. To stop: set byte 10 = 0x00.
@@ -117,27 +123,30 @@ c6 04 [01=on / 00=off] c6
 
 Device sends notifications on the notify characteristic. First byte is the notification type.
 
-### a9 - Main Status (18 bytes)
+### a9 - Main Status (20 bytes)
 
 Primary status packet sent frequently during heating and on state changes.
 
 | Byte | Field | Notes |
 |------|-------|-------|
 | 0 | 0xa9 | Notification header |
-| 1 | Active profile | 1-5 |
-| 2 | Heat mode | a1, b1, c1, d1, e1, or f1 |
-| 3 | Haptic/Stealth flags | bit 0 = haptic, bit 1 = stealth |
-| 4-5 | Target temp F | LE |
-| 6 | Light mode | 0x00-0x15 |
-| 7 | Brightness | 0-100 |
-| 8 | Heating flag | 0xaa = heating, 0x00 = idle |
-| 9 | Hold active | 0x00 or 0x01 |
-| 10-11 | Current temp F | LE |
-| 12 | Cleaning mode | 0x00 or 0x01 |
-| 13-14 | Hold time remaining | LE seconds |
-| 15 | Hold duration | Minutes |
+| 1 | Length (0x14) | 20 bytes |
+| 2 | 0x00 | Padding |
+| 3 | Preset (Profile) | 1-5 |
+| 4-5 | 0x00 | Padding |
+| 6 | Light mode | 0x00-0x1c |
+| 7 | Session enable | 0xaa = heating, 0x00 = idle |
+| 8 | Auto shutoff | Minutes configured |
+| 9 | Auto shutoff remaining | Minutes until auto-off |
+| 10-11 | Temperature | Current temp °F (big-endian) |
+| 12 | Temp unit | 15 = °F, 12 = °C |
+| 13 | Session time remaining | Seconds remaining |
+| 14 | Haptic feedback | 0xaa = on |
+| 15 | Session extend | +10s count (0-9) |
 | 16 | Battery | 0-100 |
-| 17 | Charging flag | 0xaa = charging |
+| 17 | Charging status | 0xaa = charging |
+| 18 | Light brightness | 0-100 |
+| 19 | 0xa9 | Footer |
 
 ### a2 - Statistics (2 sub-types)
 

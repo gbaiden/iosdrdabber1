@@ -93,6 +93,7 @@ export interface DeviceState {
   a3ReceivedCount: number; // fresh a3 packets received since last connect
   a9ReceivedCount: number; // fresh a9 packets received since last connect
   stats: DeviceStats | null;
+  sessionExtend: number; // 0-9, number of +10s extensions applied
 }
 
 export const initialState: DeviceState = {
@@ -120,6 +121,7 @@ export const initialState: DeviceState = {
   a3ReceivedCount: 0,
   a9ReceivedCount: 0,
   stats: null,
+  sessionExtend: 0,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -207,6 +209,13 @@ class BluetoothService {
   private stealthMode: boolean = false;
   // Track previous heating state to detect device-triggered transitions
   private prevHeating: boolean = false;
+
+  // Command timestamps — guard a9 handler against overwriting optimistic state
+  // with stale device echoes that haven't processed the command yet.
+  private _lastStartAt = 0;
+  private _lastStopAt = 0;
+  private _lastAddTimeAt = 0;
+  private readonly CMD_COOLDOWN = 500;
   // Per MD: must not echo back settings until at least one a9 has been received —
   // 0 is a valid brightness (stealth), so we can't distinguish "default" from "device reported 0" without this flag.
   private settingsReceived: boolean = false;
@@ -534,6 +543,7 @@ class BluetoothService {
       const temperature = (data[10] << 8) | data[11];
       const countdown = data[13];
       const haptic = data[14] === 0xaa;
+      const sessionExtend = data.length >= 16 ? data[15] : this.state.sessionExtend;
       const battery = data[16];
       const charging = data.length >= 18 ? data[17] === 0xaa : false;
       // Only update brightness from device if stealth mode is off
@@ -541,9 +551,20 @@ class BluetoothService {
         ? data[18]
         : this.state.brightness;
 
+      // Guard: don't let stale a9 echoes overwrite optimistic heating state
+      // for 500ms after we sent a start/stop command.
+      const now = Date.now();
+      const recentStart  = (now - this._lastStartAt) < this.CMD_COOLDOWN;
+      const recentStop   = (now - this._lastStopAt) < this.CMD_COOLDOWN;
+      const recentAdd    = (now - this._lastAddTimeAt) < this.CMD_COOLDOWN;
+      const effectiveHeating =
+        (!isHeating && recentStart) ? true  :  // device hasn't processed our start yet
+        (isHeating && recentStop)  ? false :  // device hasn't processed our stop yet
+        isHeating;
+
       const updates: Partial<DeviceState> = {
         lightMode,
-        heating: isHeating,
+        heating: effectiveHeating,
         autoShutOff,
         temperature,
         countdown,
@@ -551,9 +572,16 @@ class BluetoothService {
         battery,
         charging,
         brightness,
+        sessionExtend,
         connected: true,
         a9ReceivedCount,
       };
+
+      // If we just sent addTime, skip overwriting countdown and sessionExtend — let optimistic values stand
+      if (recentAdd) {
+        delete updates.countdown;
+        delete updates.sessionExtend;
+      }
 
       // Update per-profile mode from a9[9] — authoritative, but suppress during cooldowns
       // to avoid device echoes of the old mode/profile flickering the UI.
@@ -755,13 +783,15 @@ class BluetoothService {
     } catch (e) { console.error("BLE notification handler crashed:", e); }
   }
 
-  private buildB9(heat: boolean, addTime: boolean): number[] {
+  private buildB9(heat: boolean, extendCount: number): number[] {
     // Per MD: only echo captured device settings once we've seen at least one a9 packet.
     // Before that, use safe defaults so we don't clobber stealth mode or custom light settings.
     const lightMode   = this.settingsReceived ? this.state.lightMode   : 0x1a;
     const brightness  = this.settingsReceived ? this.state.brightness  : 50;
     const haptic      = this.settingsReceived ? this.state.haptic      : true;
     const autoShutOff = this.settingsReceived ? this.state.autoShutOff : 15;
+    // Clamp extend count 0-9 (matches official app behavior)
+    const ec = Math.max(0, Math.min(9, extendCount || 0));
     return [
       0xb9, 0x14, 0x00,
       this.state.profile || 1,
@@ -772,7 +802,7 @@ class BluetoothService {
       0x0f,
       heat ? 0xaa : 0x00,
       haptic ? 0xaa : 0x00,
-      addTime ? 0x01 : 0x00,
+      ec,
       brightness,
       0x00, 0x00, 0x00, 0x00, 0x00,
       0xb9,
@@ -862,7 +892,7 @@ class BluetoothService {
     // Stamp cooldown so a9 echoes reporting the old profile don't stomp our optimistic update
     this.profileChangedAt = Date.now();
     this.updateState(updates);
-    const pkt = this.buildB9(this.state.heating, false);
+    const pkt = this.buildB9(this.state.heating, this.state.sessionExtend);
     pkt[3] = profile;
     return this.write(pkt);
   }
@@ -942,21 +972,30 @@ class BluetoothService {
   }
 
   async startHeat(): Promise<boolean> {
-    this.updateState({ heating: true, countdown: 0 });
-    return this.write(this.buildB9(true, false));
+    this._lastStartAt = Date.now();
+    this.updateState({ heating: true, countdown: 0, sessionExtend: 0 });
+    return this.write(this.buildB9(true, 0));
   }
 
   async stopHeat(): Promise<boolean> {
-    this.updateState({ heating: false, countdown: 0 });
-    return this.write(this.buildB9(false, false));
+    this._lastStopAt = Date.now();
+    this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
+    return this.write(this.buildB9(false, 0));
   }
 
   async addTime(): Promise<boolean> {
-    return this.write(this.buildB9(true, true));
+    this._lastAddTimeAt = Date.now();
+    const currentExtend = this.state.sessionExtend || 0;
+    const newExtend = Math.min(9, currentExtend + 1);
+    this.updateState({
+      countdown: Math.min(90, this.state.countdown + 10),
+      sessionExtend: newExtend,
+    });
+    return this.write(this.buildB9(true, newExtend));
   }
 
   async fire(): Promise<boolean> {
-    return this.write(this.buildB9(!this.state.heating, false));
+    return this.write(this.buildB9(!this.state.heating, this.state.sessionExtend));
   }
 
   // Stealth fire: temporarily use brightness=100 for the fire packet,
@@ -965,7 +1004,7 @@ class BluetoothService {
     const savedBrightness = this.state.brightness;
     this.state = { ...this.state, brightness: 100 };
     this.updateState({ heating: true, countdown: 0 });
-    const result = await this.write(this.buildB9(true, false));
+    const result = await this.write(this.buildB9(true, this.state.sessionExtend));
     this.state = { ...this.state, brightness: savedBrightness };
     return result;
   }
@@ -996,13 +1035,13 @@ class BluetoothService {
       this._holdActive = true;
       this.updateState({ holdActive: true, heatMode: 0xa1, targetTemp: lockTemp });
 
-      await this.write(this.buildB9(false, false));          // stop heat
+      await this.write(this.buildB9(false, 0));               // stop heat
       await this.delay(500);
       await this.writeModePacket(0xa1);                      // switch to Steady
       await this.delay(200);
       await this.writeTempPacket(lockTemp, profile);         // set to current actual temp
       await this.delay(200);
-      await this.write(this.buildB9(true, false));           // restart heat
+      await this.write(this.buildB9(true, 0));                // restart heat
     } else {
       this.holdEnteredAt = 0; // clear protection when exiting hold
       this._holdActive = false;
@@ -1012,7 +1051,7 @@ class BluetoothService {
 
       this.updateState({ holdActive: false, heatMode: prevMode, targetTemp: prevTemp });
 
-      await this.write(this.buildB9(false, false));          // stop heat
+      await this.write(this.buildB9(false, 0));               // stop heat
       await this.delay(500);
       await this.writeModePacket(prevMode);                  // restore mode
       await this.delay(200);
@@ -1022,22 +1061,22 @@ class BluetoothService {
 
   async setHaptic(enabled: boolean): Promise<boolean> {
     this.updateState({ haptic: enabled });
-    return this.write(this.buildB9(this.state.heating, false));
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
   }
 
   async setBrightness(val: number): Promise<boolean> {
     this.updateState({ brightness: val });
-    return this.write(this.buildB9(this.state.heating, false));
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
   }
 
   async setLightMode(val: number): Promise<boolean> {
     this.updateState({ lightMode: val });
-    return this.write(this.buildB9(this.state.heating, false));
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
   }
 
   async setAutoShutOff(mins: number): Promise<boolean> {
     this.updateState({ autoShutOff: mins });
-    return this.write(this.buildB9(this.state.heating, false));
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
   }
 
   async startClean(): Promise<boolean> {

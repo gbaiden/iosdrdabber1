@@ -65,6 +65,7 @@ export interface DeviceState {
   a3ReceivedCount: number;
   a9ReceivedCount: number;
   stats: DeviceStats | null;
+  sessionExtend: number;
 }
 
 export const initialState: DeviceState = {
@@ -91,6 +92,7 @@ export const initialState: DeviceState = {
   a3ReceivedCount: 0,
   a9ReceivedCount: 0,
   stats: null,
+  sessionExtend: 0,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -116,6 +118,13 @@ class NativeBluetoothService {
   private state: DeviceState = { ...initialState };
   private writeQueue: Promise<boolean> = Promise.resolve(true);
   private stateCallback: StateCallback | null = null;
+
+  // Command timestamps — guard a9 handler against overwriting optimistic state
+  // with stale device echoes that haven't processed the command yet.
+  private _lastStartAt = 0;
+  private _lastStopAt = 0;
+  private _lastAddTimeAt = 0;
+  private readonly CMD_COOLDOWN = 500;
 
   constructor() {}
 
@@ -322,16 +331,34 @@ class NativeBluetoothService {
       const isHeating = data[7] === 0xaa;
       const temperature = (data[10] << 8) | data[11];
       const countdown = data[13];
+      const sessionExtend = data.length >= 16 ? data[15] : this.state.sessionExtend;
       const battery = data[16];
+
+      // Guard: don't let stale a9 echoes overwrite optimistic heating state
+      const now = Date.now();
+      const recentStart  = (now - this._lastStartAt) < this.CMD_COOLDOWN;
+      const recentStop   = (now - this._lastStopAt) < this.CMD_COOLDOWN;
+      const recentAdd    = (now - this._lastAddTimeAt) < this.CMD_COOLDOWN;
+      const effectiveHeating =
+        (!isHeating && recentStart) ? true  :
+        (isHeating && recentStop)  ? false :
+        isHeating;
 
       const updates: Partial<DeviceState> = {
         profile: newProfile,
-        heating: isHeating,
+        heating: effectiveHeating,
         temperature,
         countdown,
+        sessionExtend,
         battery,
         connected: true,
       };
+
+      // Skip countdown and sessionExtend overwrite if we just sent addTime
+      if (recentAdd) {
+        delete updates.countdown;
+        delete updates.sessionExtend;
+      }
 
       if (newProfile !== this.state.profile && this.state.profileTemps[newProfile]) {
         updates.targetTemp = this.state.profileTemps[newProfile];
@@ -384,6 +411,17 @@ class NativeBluetoothService {
     ]);
   }
 
+  private buildB9(heat: boolean, extendCount: number): number[] {
+    const profile = this.state.profile || 1;
+    const ec = Math.max(0, Math.min(9, extendCount || 0));
+    return [
+      0xb9, 0x14, 0x00, profile, 0x00, 0x01, 0x1a, 0x01,
+      0x1f, 0x0f, heat ? 0xaa : 0x00, 0x00,
+      ec, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0xb9,
+    ];
+  }
+
   async setTemperature(temp: number): Promise<boolean> {
     const clamped = Math.max(250, Math.min(600, temp));
     const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
@@ -399,11 +437,14 @@ class NativeBluetoothService {
   }
 
   async setProfile(profile: number): Promise<boolean> {
-    return this.write([
-      0xb9, 0x14, 0x00, profile, 0x00, 0x01, 0x1a, 0x01,
-      0x1f, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0xb9,
-    ]);
+    const updates: Partial<DeviceState> = { profile };
+    if (this.state.profileTemps[profile]) {
+      updates.targetTemp = this.state.profileTemps[profile];
+    }
+    this.updateState(updates);
+    const pkt = this.buildB9(this.state.heating, this.state.sessionExtend);
+    pkt[3] = profile;
+    return this.write(pkt);
   }
 
   async setHeatMode(mode: number): Promise<boolean> {
@@ -456,27 +497,26 @@ class NativeBluetoothService {
   }
 
   async startHeat(): Promise<boolean> {
-    return this.write([
-      0xb9, 0x14, 0x00, this.state.profile || 1, 0x00, 0x01, 0x1a, 0x01,
-      0x1f, 0x0f, 0xaa, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0xb9,
-    ]);
+    this._lastStartAt = Date.now();
+    this.updateState({ heating: true, countdown: 0, sessionExtend: 0 });
+    return this.write(this.buildB9(true, 0));
   }
 
   async stopHeat(): Promise<boolean> {
-    return this.write([
-      0xb9, 0x14, 0x00, this.state.profile || 1, 0x00, 0x01, 0x1a, 0x01,
-      0x1f, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0xb9,
-    ]);
+    this._lastStopAt = Date.now();
+    this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
+    return this.write(this.buildB9(false, 0));
   }
 
   async addTime(): Promise<boolean> {
-    return this.write([
-      0xb9, 0x14, 0x00, this.state.profile || 1, 0x00, 0x01, 0x1a, 0x01,
-      0x1f, 0x0f, 0xaa, 0x00, 0x01, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0xb9,
-    ]);
+    this._lastAddTimeAt = Date.now();
+    const currentExtend = this.state.sessionExtend || 0;
+    const newExtend = Math.min(9, currentExtend + 1);
+    this.updateState({
+      countdown: Math.min(90, this.state.countdown + 10),
+      sessionExtend: newExtend,
+    });
+    return this.write(this.buildB9(true, newExtend));
   }
 
   async startClean(): Promise<boolean> {
