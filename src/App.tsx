@@ -1,15 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { HEAT_MODE_NAMES } from "./services/bluetooth";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import type { CurvePoint } from "./services/profileCodec";
 import { useDevice } from "./hooks/useDevice";
 import { DeviceCurvePanel } from "./components/DeviceCurvePanel";
-import { ProfileShare } from "./components/ProfileShare";
+import LightDrawer from "./components/LightDrawer";
+import StatsDrawer from "./components/StatsDrawer";
 import { bluetoothService } from "./services";
 import "./App.css";
 
 function fToC(f: number): number {
   return Math.round((f - 32) * 5 / 9);
 }
+
+const ProfileShare = lazy(() => import("./components/ProfileShare"));
 
 export default function App() {
   const {
@@ -26,6 +28,8 @@ export default function App() {
     setProfileCustomCurve,
     startHeat,
     stopHeat,
+    addTime,
+    hasPermissionsBackend,
     setHaptic,
     setBrightness,
     setLightMode,
@@ -39,7 +43,6 @@ export default function App() {
     startClean,
     stopClean,
     clearError,
-    LIGHT_MODES,
   } = useDevice();
 
   const handleDonateClick = useCallback(() => {
@@ -62,8 +65,6 @@ export default function App() {
 
   // Profile share modal
   const [shareOpen, setShareOpen] = useState(false);
-
-
 
   // Cleaning Assist modal state
   const [showCleanModal, setShowCleanModal] = useState(false);
@@ -181,11 +182,16 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [state.holdActive, toggleHold]);
 
+  const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
+
   const handleImportProfile = useCallback(async (profile: number, temp: number, mode: number, holdTime: number, customCurve?: CurvePoint[]) => {
     await setProfileTemperature(profile, temp);
+    await delay(150);
     await setProfileMode(profile, mode);
+    await delay(150);
     await setHoldTime(holdTime, profile);
     updateHoldDuration(profile, holdTime);
+    await delay(150);
     if (customCurve && mode === 0xf1) {
       await setProfileCustomCurve(profile, customCurve);
     }
@@ -196,6 +202,7 @@ export default function App() {
     const stored = localStorage.getItem('switch2_autoconnect');
     return stored === null ? false : stored === '1';
   });
+  const [showAutoConnectInfo, setShowAutoConnectInfo] = useState(false);
 
   // Auto fullscreen on mobile only — tries immediately, falls back to first touch
   useEffect(() => {
@@ -215,8 +222,13 @@ export default function App() {
   const handleAutoConnectToggle = useCallback((checked: boolean) => {
     setAutoConnect(checked);
     localStorage.setItem('switch2_autoconnect', checked ? '1' : '0');
-    if (!checked) bluetoothService.stopBackgroundScan();
-  }, []);
+    if (checked) {
+      bluetoothService.startBackgroundScan();
+      if (!hasPermissionsBackend) setShowAutoConnectInfo(true);
+    } else {
+      bluetoothService.stopBackgroundScan();
+    }
+  }, [hasPermissionsBackend]);
 
   // Local UI state
   const [useCelsius, setUseCelsius] = useState(false);
@@ -276,13 +288,13 @@ export default function App() {
   const isConnected = state.connected;
 
   // ---- Actions ----
-  const handleFire = useCallback(async () => {
+  const handleFire = useCallback(() => {
     if (state.heating) {
-      await stopHeat();
+      stopHeat();
     } else if (stealthFireEnabled) {
-      await stealthFire();
+      stealthFire();
     } else {
-      await startHeat();
+      startHeat();
     }
   }, [state.heating, stealthFireEnabled, startHeat, stopHeat, stealthFire]);
 
@@ -365,14 +377,14 @@ export default function App() {
     };
   }, []);
 
-  const handleToggleStealthFire = useCallback(async (checked: boolean) => {
+  const handleToggleStealthFire = useCallback((checked: boolean) => {
     setStealthFireEnabled(checked);
     setStealthMode(checked);
     if (checked) {
       stealthPrevBrightness.current = state.brightness || 100;
-      await setBrightness(0);
+      setBrightness(0);
     } else {
-      await setBrightness(stealthPrevBrightness.current);
+      setBrightness(stealthPrevBrightness.current);
     }
   }, [state.brightness, setBrightness, setStealthMode]);
 
@@ -400,12 +412,20 @@ export default function App() {
 
   const handleConnectClick = useCallback(() => {
     setShowDevicePicker(true);
+    bluetoothService.stopBackgroundScan();
   }, []);
 
   const handleDeviceSelect = useCallback(async (deviceType: 'switch2' | 'switchgo') => {
     setShowDevicePicker(false);
     await connect(deviceType);
   }, [connect]);
+
+  // Restart background scan when picker closes without connecting (cancel)
+  useEffect(() => {
+    if (!showDevicePicker && autoConnect) {
+      bluetoothService.startBackgroundScan();
+    }
+  }, [showDevicePicker, autoConnect]);
 
   // ---- Profile loading overlay ----
   // True from connect until ALL fresh init packets have arrived:
@@ -480,6 +500,7 @@ export default function App() {
 
   // ---- Derived display values ----
   const displayTemp = isConnected ? `${formatTemp(state.temperature)}°${unitStr}` : `--°${unitStr}`;
+  const batteryColor = !isConnected ? '' : state.charging ? '#22c55e' : state.battery <= 15 ? '#ef4444' : state.battery <= 33 ? '#f97316' : '#22c55e';
   const batteryText = !isConnected ? "" : state.charging ? `Charging (${state.battery}%)` : `Battery: ${state.battery}%`;
   const statusText = !isConnected ? "Disconnected" : state.heating ? (state.holdActive ? "HOLDING" : "HEATING") : "Ready";
   const countdownText = state.heating && state.countdown > 0 ? `${state.countdown}s remaining` : "";
@@ -556,17 +577,6 @@ export default function App() {
       {/* Settings Drawer */}
       {drawerOpen && (
         <div className="settings-drawer">
-          <div className="drawer-row">
-            <div className="drawer-slider-group">
-              <div className="drawer-slider-label">Auto Off <span>{localShutoff === 0 ? 'Off' : `${localShutoff}m`}</span></div>
-              <input type="range" className="drawer-slider" min={0} max={60}
-                value={localShutoff} disabled={!isConnected}
-                onChange={(e) => setLocalShutoff(parseInt(e.target.value))}
-                onMouseUp={() => setAutoShutOff(localShutoff)}
-                onTouchEnd={() => setAutoShutOff(localShutoff)}
-              />
-            </div>
-          </div>
           <div className="drawer-row drawer-toggles-row">
             <div className="toggle-container">
               <span className="toggle-label">Haptics</span>
@@ -583,6 +593,19 @@ export default function App() {
                   onChange={(e) => handleAutoConnectToggle(e.target.checked)} />
                 <span className="toggle-slider"></span>
               </label>
+              <button className="info-btn" onClick={() => setShowAutoConnectInfo(true)}
+                title="Why is this experimental?" aria-label="Auto Connect info">i</button>
+            </div>
+          </div>
+          <div className="drawer-row drawer-slider-row">
+            <div className="drawer-slider-group">
+              <div className="drawer-slider-label">Auto Off <span>{localShutoff === 0 ? 'Off' : `${localShutoff}m`}</span></div>
+              <input type="range" className="drawer-slider" min={0} max={60}
+                value={localShutoff} disabled={!isConnected}
+                onChange={(e) => setLocalShutoff(parseInt(e.target.value))}
+                onMouseUp={() => setAutoShutOff(localShutoff)}
+                onTouchEnd={() => setAutoShutOff(localShutoff)}
+              />
             </div>
           </div>
           <div className="drawer-row">
@@ -593,105 +616,21 @@ export default function App() {
         </div>
       )}
 
-      {/* Stats Drawer */}
       {statsOpen && (
-        <div className="stats-drawer">
-          <div className="drawer-row">
-            <span className="stats-drawer-title">Device Statistics</span>
-          </div>
-          {state.stats ? (
-            <div className="drawer-row">
-              <div className="stats-grid">
-                <div className="stat-item">
-                  <span className="stat-value">{state.stats.favoriteTempF}°F</span>
-                  <span className="stat-label">Favorite Temp</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-value">{state.stats.totalHeatingCycles.toLocaleString()}</span>
-                  <span className="stat-label">Total Cycles</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-value">{state.stats.mostCyclesInADay}</span>
-                  <span className="stat-label">Most in a Day</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-value">{state.stats.totalChargeCycles}</span>
-                  <span className="stat-label">Charge Cycles</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-value">{HEAT_MODE_NAMES[state.stats.favoriteHeatingProfile] ?? state.stats.favoriteHeatingProfile}</span>
-                  <span className="stat-label">Favorite Profile</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-value">{state.stats.favoriteHoldTime}s</span>
-                  <span className="stat-label">Favorite Hold</span>
-                </div>
-                <div className="stat-item">
-                  <span className="stat-value">{Math.floor(state.stats.totalTimeSeconds / 3600)}h {Math.floor((state.stats.totalTimeSeconds % 3600) / 60)}m {state.stats.totalTimeSeconds % 60}s</span>
-                  <span className="stat-label">Total Time</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="drawer-row">
-              <span className="stats-drawer-empty">No stats yet — complete a heating session to see data</span>
-            </div>
-          )}
-        </div>
+        <StatsDrawer stats={state.stats} />
       )}
 
-      {/* Light Settings Panel */}
       {lightOpen && (
-        <div className="light-drawer">
-          <div className="drawer-row">
-            <span className="light-drawer-title">Light Settings</span>
-          </div>
-          <div className="drawer-row light-controls-row">
-            <div className="drawer-slider-group light-slider-group">
-              <div className="drawer-slider-label">LED Brightness <span>{stealthFireEnabled ? 0 : localBrightness}%</span></div>
-              <input type="range" className="drawer-slider" min={0} max={100}
-                value={stealthFireEnabled ? 0 : localBrightness}
-                disabled={!isConnected || stealthFireEnabled}
-                onChange={(e) => setLocalBrightness(parseInt(e.target.value))}
-                onMouseUp={() => handleBrightnessChange(localBrightness)}
-                onTouchEnd={() => handleBrightnessChange(localBrightness)}
-              />
-            </div>
-            <div className="toggle-container">
-              <span className="toggle-label">Advanced Stealth</span>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={stealthFireEnabled} disabled={!isConnected}
-                  onChange={(e) => handleToggleStealthFire(e.target.checked)} />
-                <span className="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-          <div className="light-modes-section">
-            <div className="light-modes-category-label">Solid Colors</div>
-            <div className="light-modes-grid">
-              {LIGHT_MODES.filter(m => m.category === 'solid').map(mode => (
-                <button key={mode.value}
-                  className={`light-mode-btn${state.lightMode === mode.value ? ' active' : ''}`}
-                  onClick={() => setLightMode(mode.value)}
-                  disabled={!isConnected}>
-                  <span className="light-mode-dot" style={{ backgroundColor: mode.color }} />
-                  <span className="light-mode-name">{mode.name}</span>
-                </button>
-              ))}
-            </div>
-            <div className="light-modes-category-label">Themes</div>
-            <div className="light-modes-grid">
-              {LIGHT_MODES.filter(m => m.category === 'theme').map(mode => (
-                <button key={mode.value}
-                  className={`light-mode-btn${state.lightMode === mode.value ? ' active' : ''}`}
-                  onClick={() => setLightMode(mode.value)}
-                  disabled={!isConnected}>
-                  <span className="light-mode-name">{mode.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <LightDrawer
+            isConnected={isConnected}
+            lightMode={state.lightMode}
+            stealthFireEnabled={stealthFireEnabled}
+            localBrightness={localBrightness}
+            onBrightnessSlide={(val) => setLocalBrightness(val)}
+            onBrightnessChange={handleBrightnessChange}
+            onToggleStealth={handleToggleStealthFire}
+            onSetLightMode={setLightMode}
+          />
       )}
 
       {/* Alerts */}
@@ -788,28 +727,41 @@ export default function App() {
             )}
 
             <div className="countdown">{countdownText}</div>
-            <div className="battery">{batteryText}</div>
+            <div className="battery" style={{ color: batteryColor }}>{batteryText}</div>
           </div>
 
           {/* RIGHT COLUMN: fire, hold timer */}
           <div className="ls-right">
             <div className="controls">
-              <button className="temp-adjust-btn"
-                onPointerDown={() => startTempHold(-1)}
-                onPointerUp={cancelTempHold}
-                onPointerLeave={cancelTempHold}
-                onPointerCancel={cancelTempHold}
-                disabled={!isConnected}>−</button>
-              <button className={`fire-btn${state.heating ? " heating" : " idle"}`}
-                onClick={handleFire} disabled={!isConnected}>
-                {state.heating ? "Stop" : "Fire"}
-              </button>
-              <button className="temp-adjust-btn"
-                onPointerDown={() => startTempHold(1)}
-                onPointerUp={cancelTempHold}
-                onPointerLeave={cancelTempHold}
-                onPointerCancel={cancelTempHold}
-                disabled={!isConnected}>+</button>
+              {!isMode("custom") && (
+                <button className="temp-adjust-btn"
+                  onPointerDown={() => startTempHold(-1)}
+                  onPointerUp={cancelTempHold}
+                  onPointerLeave={cancelTempHold}
+                  onPointerCancel={cancelTempHold}
+                  disabled={!isConnected}>−</button>
+              )}
+              {state.heating ? (
+                <div className="fire-btn-heating">
+                  <button className="fire-btn-add-time"
+                    onClick={addTime} disabled={!isConnected}>+10</button>
+                  <button className="fire-btn-stop"
+                    onClick={stopHeat} disabled={!isConnected}>Stop</button>
+                </div>
+              ) : (
+                <button className="fire-btn idle"
+                  onClick={handleFire} disabled={!isConnected}>
+                  Fire
+                </button>
+              )}
+              {!isMode("custom") && (
+                <button className="temp-adjust-btn"
+                  onPointerDown={() => startTempHold(1)}
+                  onPointerUp={cancelTempHold}
+                  onPointerLeave={cancelTempHold}
+                  onPointerCancel={cancelTempHold}
+                  disabled={!isConnected}>+</button>
+              )}
             </div>
 
             {isMode("custom") ? (
@@ -944,13 +896,15 @@ export default function App() {
         </div>
       )}
 
-      <ProfileShare isOpen={shareOpen} onClose={() => setShareOpen(false)}
-        profileTemps={state.profileTemps}
-        profileModes={state.profileModes}
-        profileHoldTimes={state.profileHoldTimes}
-        profileCustomCurves={state.profileCustomCurves}
-        useCelsius={useCelsius}
-        onImport={handleImportProfile} />
+      <Suspense fallback={null}>
+        <ProfileShare isOpen={shareOpen} onClose={() => setShareOpen(false)}
+          profileTemps={state.profileTemps}
+          profileModes={state.profileModes}
+          profileHoldTimes={state.profileHoldTimes}
+          profileCustomCurves={state.profileCustomCurves}
+          useCelsius={useCelsius}
+          onImport={handleImportProfile} />
+      </Suspense>
 
       {/* Cleaning Assist Modal */}
       {showCleanModal && (
@@ -990,6 +944,34 @@ export default function App() {
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Auto Connect info popup */}
+      {showAutoConnectInfo && (
+        <div className="disclaimer-overlay" onClick={() => setShowAutoConnectInfo(false)}>
+          <div className="disclaimer-box" onClick={e => e.stopPropagation()}>
+            <h2 className="disclaimer-title">Auto Connect (Experimental)</h2>
+            <p className="disclaimer-body">
+              Auto Connect is experimental because Web Bluetooth persistent pairing is unreliable on
+              desktop Chromium-based browsers (Chrome, Edge, Brave, etc.) even with the required
+              flags enabled.
+            </p>
+            <p className="disclaimer-body" style={{ marginTop: '10px' }}>
+              On desktop Chrome/Edge/Brave, enable both flags and restart:
+              <br/><code style={{ color: '#00aaff', userSelect: 'all' }}>chrome://flags/#enable-web-bluetooth-new-permissions-backend</code>
+              <br/><code style={{ color: '#00aaff', userSelect: 'all' }}>chrome://flags/#enable-experimental-web-platform-features</code>
+              <br/>Even with both flags, auto-reconnection may be inconsistent.
+            </p>
+            <p className="disclaimer-body" style={{ marginTop: '10px' }}>
+              On mobile, browser support varies. Some browsers (like Bluefy on iOS) support it,
+              while others don't. Without proper browser support, Auto Connect will not be able
+              to automatically re-pair with your device.
+            </p>
+            <button className="disclaimer-btn" onClick={() => setShowAutoConnectInfo(false)}>
+              Got it
+            </button>
           </div>
         </div>
       )}

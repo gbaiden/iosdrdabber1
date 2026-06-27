@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import type { DeviceCurvePoint } from "../services";
 import { validateCurve } from "../services/profileCodec";
 
@@ -37,9 +37,9 @@ interface Props {
 function fToC(f: number): number { return Math.round((f - 32) * 5 / 9); }
 function cToF(c: number): number { return Math.round(c * 9 / 5 + 32); }
 
-export function DeviceCurvePanel({ connectionKey, deviceCurve, onApply, disabled, useCelsius }: Props) {
+export const DeviceCurvePanel = memo(function DeviceCurvePanel({ connectionKey, deviceCurve, onApply, disabled, useCelsius }: Props) {
   const [collapsed, setCollapsed] = useState(() => {
-    return localStorage.getItem('switch2_curve_collapsed') === '1';
+    return localStorage.getItem('switch2_curve_collapsed') !== '0';
   });
   const toggleCollapsed = () => setCollapsed(c => {
     const next = !c;
@@ -229,4 +229,4 @@ export function DeviceCurvePanel({ connectionKey, deviceCurve, onApply, disabled
       </div>}
     </div>
   );
-}
+});

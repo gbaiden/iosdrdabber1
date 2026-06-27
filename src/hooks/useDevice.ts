@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from "react";
 import {
   bluetoothService,
   initialState,
-  HEAT_MODES,
   LIGHT_MODES,
 } from "../services";
 import type { DeviceState, DeviceCurvePoint } from "../services";
@@ -43,10 +42,6 @@ export function useDevice() {
     setConnecting(false);
   }, []);
 
-  const tryAutoConnect = useCallback(async () => {
-    return bluetoothService.tryAutoConnect();
-  }, []);
-
   const disconnect = useCallback(async () => {
     await bluetoothService.disconnect();
   }, []);
@@ -59,12 +54,6 @@ export function useDevice() {
   const setProfile = useCallback(async (profile: number) => {
     await bluetoothService.setProfile(profile);
   }, []);
-
-  const cycleHeatMode = useCallback(async () => {
-    const currentIndex = HEAT_MODES.indexOf(state.heatMode as typeof HEAT_MODES[number]);
-    const nextIndex = (currentIndex + 1) % HEAT_MODES.length;
-    await bluetoothService.setHeatMode(HEAT_MODES[nextIndex]);
-  }, [state.heatMode]);
 
   const setHeatMode = useCallback(async (mode: number) => {
     await bluetoothService.setHeatMode(mode);
@@ -106,10 +95,6 @@ export function useDevice() {
     return bluetoothService.setProfileTemperature(profile, temp);
   }, []);
 
-  const fire = useCallback(async () => {
-    await bluetoothService.fire();
-  }, []);
-
   const setHaptic = useCallback(async (enabled: boolean) => {
     await bluetoothService.setHaptic(enabled);
   }, []);
@@ -146,17 +131,18 @@ export function useDevice() {
     setError(null);
   }, []);
 
+  const hasPermissionsBackend = bluetoothService.hasPermissionsBackend();
+
   return {
     state,
     connecting,
     error,
     isSupported,
+    hasPermissionsBackend,
     connect,
-    tryAutoConnect,
     disconnect,
     setTemperature,
     setProfile,
-    cycleHeatMode,
     setHeatMode,
     setProfileMode,
     setCustomCurve,
@@ -167,7 +153,6 @@ export function useDevice() {
     startClean,
     stopClean,
     setProfileTemperature,
-    fire,
     setHaptic,
     setBrightness,
     setLightMode,

@@ -1,238 +1,234 @@
-# Dr. Dabber Switch 2 - Reverse Engineered API Documentation
+# Dr. Dabber Switch 2 - BLE Protocol
 
-**IMPORTANT: This information is provided for educational and curiosity purposes ONLY. NOT responsible for ANY damage from using this information or code. If you think that this code comes with warranty or anyone but YOU is responsible, in totality, for its use and the outcomes of that use, YOU ARE EXPRESSLY BARRED FROM USING THIS INFORMATION OR CODE FOR ANY PURPOSE**
+**For educational purposes only. No warranty. Use at your own risk.**
 
-Complete reverse-engineered documentation of the Dr. Dabber Switch 2 Bluetooth Low Energy protocol. This repository provides detailed API specifications and reference implementations for building custom control applications.
+## Service & Characteristics
 
-![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)
-![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
+GATT Service: `0000fec0-0000-1000-8000-00805f9b34fb`
 
-## API Documentation
+| Role | UUID Suffix | Use |
+|------|-------------|-----|
+| Write | `0000fec1-...` | Send commands |
+| Notify | `0000fec2-...` | Receive status updates |
 
-The complete reverse-engineered protocol specification is available in [DR_DABBER_SWITCH2_API.md](DR_DABBER_SWITCH2_API.md). This document provides comprehensive technical details including:
+## Write Commands
 
-- **BLE Service & Characteristics**: GATT service UUIDs and characteristic specifications
-- **Command Packets**: Complete packet structures for all device commands
-- **Notification Formats**: Real-time status update packet specifications
-- **Cloud API Reference**: Documentation of official app endpoints (for reference only)
-
-### Protocol Overview
-
-The Switch 2 uses Bluetooth Low Energy (BLE) with a Telink semiconductor chip. Communication happens via two GATT characteristics under the service UUID `0000fec0-0000-1000-8000-00805f9b34fb`:
-
-- **Write Characteristic** (`0000fec1-...`): Send commands to device
-- **Notify Characteristic** (`0000fec2-...`): Receive real-time status updates
-
-All commands follow a standardized packet format with command ID, parameters, and CRC checksum.
-
-### Command Reference
-
-| Command | ID | Parameters | Description |
-|---------|-----|------------|-------------|
-| Time Sync | `b1` | Unix timestamp | Sync device clock with current time |
-| Temperature | `b3` | Profile (1-5), Temp (°F) | Set temperature for a specific profile |
-| Heat Mode | `b5` | Profile, Mode (0-2) | Set heat mode: Steady/Ascent/Descent |
-| Hold Time | `b7` | Profile, Seconds | Set session duration (1-300s) |
-| Settings | `b9` | Various flags | Control profile selection, haptic, LEDs, heat start/stop |
-| Cleaning | `c6` | On/Off flag | Enable/disable cleaning assist mode |
-| Device Name | `d1` | UTF-8 string | Set custom device name |
-
-### Important Protocol Notes
-
-**You cannot directly set a temperature and activate it.** The protocol requires a two-step process:
-
-1. **Configure a profile**: Use the Temperature command (`b3`) to set the desired temperature for a profile (1-5)
-2. **Activate the profile**: Use the Settings command (`b9`) to select and activate that profile
-
-This is how the device firmware is designed. Direct temperature control is not supported by the hardware protocol.
-
-### Example: Setting Temperature
-
-```python
-# Step 1: Configure profile 3 with 500°F
-await controller.set_temperature(500, profile=3)
-
-# Step 2: Activate profile 3
-await controller.set_profile(3)
-await controller.start_heat()
-```
-
-See [DR_DABBER_SWITCH2_API.md](DR_DABBER_SWITCH2_API.md) for complete packet specifications and additional protocol details.
-
-## Reference Applications
-
-This repository includes several reference applications demonstrating the API. **These applications are experimental and provided as-is. Not all features work as expected due to protocol limitations.**
-
-### ⚠️ Application Disclaimer
-
-**ALL APPLICATIONS ARE PROVIDED AT YOUR OWN RISK.** These are experimental reference implementations that may have bugs, incomplete features, or unexpected behavior. Use at your own discretion.
-
-**Known Limitations:**
-- You cannot directly set a temperature - you must configure a profile, then activate that profile
-- Some UI controls may not work as expected due to protocol constraints
-- Apps have not been extensively tested on all platforms
-
-### TUI Application (Terminal UI)
-
-```bash
-uv run switch2_tui.py
-```
-
-Features:
-- Visual device status (temperature, battery, profile, heating state)
-- Profile selection (1-5)
-- Heat mode selection (Steady/Ascent/Descent)
-- Heat/Stop controls
-- Cleaning assist
-- Privacy panel showing official app data collection
-
-Keyboard shortcuts:
-| Key | Action |
-|-----|--------|
-| `c` | Connect to device |
-| `d` | Disconnect |
-| `h` | Start heating |
-| `s` | Stop heating |
-| `1-5` | Select profile |
-| `q` | Quit |
-
-### CLI Application
-
-```bash
-uv run switch2_control.py
-```
-
-Interactive command-line interface:
-```
-> profile 3     # Select profile 3
-> temp 500      # Set temperature to 500°F for current profile
-> hold 45       # Set hold time to 45 seconds
-> mode steady   # Set to Steady mode (also: ascent, descent)
-> heat          # Start heating with current profile
-> stop          # Stop heating
-> clean         # Start cleaning assist
-> haptic on     # Enable haptic feedback
-> brightness 75 # Set LED brightness (0-100)
-> status        # Show current status
-> quit          # Exit
-```
-
-### Python Library
-
-Use the `Switch2Controller` class in your own projects:
-
-```python
-import asyncio
-from switch2_control import Switch2Controller, HeatMode
-
-async def main():
-    controller = Switch2Controller()
-
-    # Scan and connect
-    devices = await controller.scan()
-    if devices:
-        await controller.connect(devices[0].address)
-
-        # Configure profile 3 with desired settings
-        await controller.set_temperature(500, profile=3)
-        await controller.set_hold_time(45, profile=3)
-        await controller.set_heat_mode(HeatMode.STEADY, profile=3)
-
-        # Activate profile 3 and start heating
-        await controller.set_profile(3)
-        await controller.start_heat()
-
-        # Wait for session
-        await asyncio.sleep(50)
-
-        await controller.disconnect()
-
-asyncio.run(main())
-```
-
-### Web Application
-
-A React + TypeScript web application with Chrome extension for Web Bluetooth support is available in the `web/` directory. See `web/README.md` for details.
-
-## Installation
-
-### Using UV (Recommended)
-
-```bash
-# Clone the repository
-git clone https://github.com/qwrjqowpjrqwerio-lab/dr-dabber-switch2-custom.git
-cd dr-dabber-switch2-custom
-
-# Run apps directly (dependencies auto-install)
-uv run switch2_tui.py
-```
-
-### Using pip
-
-```bash
-# Clone the repository
-git clone https://github.com/qwrjqowpjrqwerio-lab/dr-dabber-switch2-custom.git
-cd dr-dabber-switch2-custom
-
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install dependencies
-pip install textual bleak
-
-# Run applications
-python switch2_tui.py
-```
-
-## Requirements
-
-- Python 3.10+
-- Bluetooth Low Energy (BLE) support
-- macOS, Linux, or Windows
-
-### Platform Notes
-
-**macOS**: You may need to grant Bluetooth permissions to your terminal app (Terminal, iTerm2, etc.) in System Preferences → Privacy & Security → Bluetooth.
-
-**Linux**: You may need to run with `sudo` or configure BlueZ permissions:
-```bash
-sudo setcap 'cap_net_raw,cap_net_admin+eip' $(readlink -f $(which python))
-```
-
-**Windows**: Should work but is untested. You're on your own for platform-specific issues.
-
-## Project Structure
+All commands are 20 bytes sent to the write characteristic. Format:
 
 ```
-dr-dabber-switch2-custom/
-├── README.md                    # This file
-├── DR_DABBER_SWITCH2_API.md     # Complete protocol documentation
-├── LICENSE                      # MIT License
-├── switch2_control.py           # CLI controller & Python library
-├── switch2_tui.py               # Textual TUI application
-├── justfile                     # Just task runner recipes
-└── web/                         # Web application & extensions
-    ├── src/                     # React + TypeScript web app
-    ├── chrome-extension/        # Chrome extension for Web Bluetooth
-    └── src-tauri/              # Tauri desktop app wrapper
+[cmd_id] [payload...] [cmd_id as checksum byte]
 ```
 
-## Contributing
+The last byte is the command ID again as a simple checksum. Padding bytes between payload end and checksum are 0x00.
 
-Contributions welcome! Some ideas:
+### b1 - Time Sync
 
-- [ ] Fix Bugs
-- [ ] Add Features
-- [ ] Firmware analysis
-- [ ] Additional platform support
+8 bytes: command ID, length, year (2 bytes BE), month, day, hour, minute, checksum.
 
-## Disclaimer
+```
+b1 09 [year_hi] [year_lo] [month] [day] [hour] [minute] b1
+```
 
-This project is for educational and interoperability purposes. The device analyzed is personally owned. This project is not affiliated with or endorsed by Dr. Dabber.
+### b3 - Set Temperature
 
-Use at your own risk. Improper use of heating devices can be dangerous.
+8 bytes: command ID, length, profile, temperature (2 bytes LE), sync (2 bytes LE), checksum.
 
-## License
+```
+b3 08 [profile] [temp_lo] [temp_hi] [sync_lo] [sync_hi] b3
+```
 
-MIT License - see LICENSE file for details.
+Temp range: 250-650 F. The sync value is derived from temperature:
+- if temp >= 496: sync = temp - 256
+- else: sync = temp - 196
+
+This only configures the profile. Use b9 to activate.
+
+### b5 - Set Heat Mode
+
+5 bytes: command ID, length, profile, mode, checksum.
+
+```
+b5 05 [profile] [mode] b5
+```
+
+Modes:
+| ID | Name |
+|----|------|
+| a1 | Steady |
+| b1 | Ascent |
+| c1 | Descent |
+| d1 | Valley |
+| e1 | Hill |
+| f1 | Custom |
+
+### b7 - Set Hold Time
+
+6 bytes: command ID, length, 0x01, 0x00, seconds, checksum.
+
+```
+b7 06 01 00 [seconds] b7
+```
+
+Range: 1-90 seconds.
+
+### b9 - Settings / Control
+
+20-byte multi-purpose command. Manages profile selection, heat start/stop, brightness, haptics, light mode.
+
+```
+b9 14 00 [profile] [00] [01] [light_mode] [01] [auto_shutoff] [0f] [heat] [haptic] [add_time] [brightness] [00 00 00 00 00] b9
+```
+
+| Byte | Field | Notes |
+|------|-------|-------|
+| 3 | Profile | 1-5 |
+| 6 | Light mode | 0x00-0x15 |
+| 8 | Auto shutoff | Minutes |
+| 10 | Heat flag | 0xaa = heating, 0x00 = stop |
+| 11 | Haptic flag | 0xaa = on, 0x00 = off |
+| 12 | Add time flag | 0x01 = add 10s |
+| 13 | Brightness | 0-100 |
+
+To switch profiles: send b9 with the target profile byte. To start heat: set byte 10 = 0xaa. To stop: set byte 10 = 0x00.
+
+### ba / bb - Custom Curve Write
+
+Write custom curve points for Custom heat mode (f1). ba writes points 1-3, bb writes points 4-6.
+
+```
+ba 13 [profile] [pt1_temp_hi] [pt1_temp_lo] [00] [pt1_celsius] [pt1_time] [pt2...] [pt3...] ba
+bb 13 [profile] [pt4_temp_hi] [pt4_temp_lo] [00] [pt4_celsius] [pt4_time] [pt5...] [pt6...] bb
+```
+
+Each point is 5 bytes: temp (2 bytes BE), 0x00, celsius, timeSecs.
+- Temp range: 250-650 F
+- Time range: 0-90 seconds (cumulative)
+- Max 6 points. Unused points = zeroed (00 00 00 00 00).
+
+Must first set mode to custom (b5 with 0xf1), then send ba, then bb.
+
+### c6 - Cleaning Mode
+
+```
+c6 04 [01=on / 00=off] c6
+```
+
+## Status Notifications
+
+Device sends notifications on the notify characteristic. First byte is the notification type.
+
+### a9 - Main Status (18 bytes)
+
+Primary status packet sent frequently during heating and on state changes.
+
+| Byte | Field | Notes |
+|------|-------|-------|
+| 0 | 0xa9 | Notification header |
+| 1 | Active profile | 1-5 |
+| 2 | Heat mode | a1, b1, c1, d1, e1, or f1 |
+| 3 | Haptic/Stealth flags | bit 0 = haptic, bit 1 = stealth |
+| 4-5 | Target temp F | LE |
+| 6 | Light mode | 0x00-0x15 |
+| 7 | Brightness | 0-100 |
+| 8 | Heating flag | 0xaa = heating, 0x00 = idle |
+| 9 | Hold active | 0x00 or 0x01 |
+| 10-11 | Current temp F | LE |
+| 12 | Cleaning mode | 0x00 or 0x01 |
+| 13-14 | Hold time remaining | LE seconds |
+| 15 | Hold duration | Minutes |
+| 16 | Battery | 0-100 |
+| 17 | Charging flag | 0xaa = charging |
+
+### a2 - Statistics (2 sub-types)
+
+**Main stats** (19 bytes): favorite temp, total cycles, most in a day, charge cycles, favorite profile, favorite hold time.
+
+```
+a2 11 [fav_temp_lo] [fav_temp_hi] [00] [00] [total_cycles_lo] [total_cycles_hi] [most_day_lo] [most_day_hi] [charge_lo] [charge_hi] [fav_profile] [00 00 00 00] [fav_hold] a2
+```
+
+**Total time** (11 bytes): lifetime usage in seconds (uint32 BE).
+
+```
+a2 07 [secs_hi] [secs_mid_hi] [secs_mid_lo] [secs_lo] [00] a2
+```
+
+### a3 - Profile Temperature Notification
+
+Sent on connect for all 5 profiles (burst of 5 packets), then on temperature changes.
+
+```
+a3 [len] [profile] [temp_lo] [temp_hi] [00 00 ...] a3
+```
+
+### a5 - Profile Mode Notification
+
+Sent on connect for all 5 profiles (burst of 5 packets), then on mode changes. Has a 2-second cooldown filter to avoid stale echoes.
+
+```
+a5 [len] [profile] [mode] [00 00 ...] a5
+```
+
+### a7 - Hold Time Notification
+
+Sent on connect for all 5 profiles.
+
+```
+a7 [len] [profile] 00 [seconds] a7
+```
+
+### aa / ab - Custom Curve Echo
+
+Sent by device after ba/bb writes to confirm received curve data. aa echoes points 1-3, ab echoes points 4-6.
+
+```
+aa 11 [profile] [pt1_temp_hi] [pt1_temp_lo] 00 [pt1_celsius] [pt1_time] [pt2...] [pt3...] aa
+ab 11 [profile] [pt4_temp_hi] [pt4_temp_lo] 00 [pt4_celsius] [pt4_time] [pt5...] [pt6...] ab
+```
+
+Same 5-byte-per-point format as ba/bb writes.
+
+## Key Protocol Rule
+
+You cannot set temperature and start heating in one step. The device firmware requires:
+
+1. Configure a profile (b3, b5, b7)
+2. Activate the profile and start heating (b9 with profile selection + heat flag = 0xaa)
+
+## CRC
+
+Commands longer than 8 bytes use CRC-16/MCRF4XX over bytes 0-17 (pad unused bytes with 0x00). Shorter commands use the command ID as checksum.
+
+```
+poly = 0x8408  (reflected 0x1021)
+init = 0x0000
+reflect input/output = true
+xor out = 0x0000
+```
+
+## Light Modes
+
+| ID | Name | Type |
+|----|------|------|
+| 00 | Off/Stealth | Solid |
+| 01 | White | Solid |
+| 02 | Red | Solid |
+| 03 | Orange | Solid |
+| 04 | Yellow | Solid |
+| 05 | Green | Solid |
+| 06 | Cyan | Solid |
+| 07 | Blue | Solid |
+| 08 | Purple | Solid |
+| 09 | Sunrise | Theme |
+| 0a | Sunset | Theme |
+| 0b | Heat | Theme |
+| 0c | Cool | Theme |
+| 0d | Rainbow | Theme |
+| 0e | Ocean | Theme |
+| 0f | Forest | Theme |
+| 10 | Cotton Candy | Theme |
+| 11 | Cyberpunk | Theme |
+| 12 | Pastel | Theme |
+| 13 | Fire | Theme |
+| 14 | Galaxy | Theme |
+| 15 | Lavender | Theme |

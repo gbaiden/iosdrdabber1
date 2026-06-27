@@ -1,5 +1,5 @@
 // Re-export types from bluetooth (they're the same in both implementations)
-export type { DeviceState, TempLogEntry, DeviceCurvePoint } from "./bluetooth";
+export type { DeviceState, DeviceCurvePoint } from "./bluetooth";
 export { HEAT_MODE_NAMES, HEAT_MODES, LIGHT_MODES, initialState } from "./bluetooth";
 
 // Common interface for both bluetooth implementations
@@ -34,9 +34,6 @@ interface IBluetoothService {
   stealthFire(): Promise<boolean>;
   setStealthMode(enabled: boolean): void;
   getState(): import("./bluetooth").DeviceState;
-  getTempLog(): import("./bluetooth").TempLogEntry[];
-  clearTempLog(): void;
-  getConnectionStartTime(): number;
 }
 
 // Import the web service directly - always available as fallback
@@ -128,9 +125,6 @@ class BluetoothServiceProxy implements IBluetoothService {
   async stealthFire() { return this.service.stealthFire(); }
   setStealthMode(enabled: boolean) { return this.service.setStealthMode(enabled); }
   getState() { return this.service.getState(); }
-  getTempLog() { return this.service.getTempLog(); }
-  clearTempLog() { return this.service.clearTempLog(); }
-  getConnectionStartTime() { return this.service.getConnectionStartTime(); }
 }
 
 export const bluetoothService = new BluetoothServiceProxy();

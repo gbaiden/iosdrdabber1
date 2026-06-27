@@ -13,20 +13,9 @@ const SWITCHGO_NOTIFY_UUID = "5833ff03-9b8b-5191-6142-22a4536ef123";
 const SWITCHGO_FALLBACK_WRITE_UUID = "49535343-8841-43f4-a8d4-ecbe34729bb3";
 const SWITCHGO_FALLBACK_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
 
-// Temperature logging
-const TEMP_LOG_STORAGE_KEY = "switch2_temp_log";
 const PROFILE_MODES_KEY = "switch2_profile_modes";
 const PROFILE_TEMPS_KEY = "switch2_profile_temps";
 const PROFILE_HOLD_TIMES_KEY = "switch2_profile_hold_times";
-const TEMP_LOG_INTERVAL = 1000; // Log every 1 second
-const MAX_TEMP_LOG_ENTRIES = 3600; // Keep up to 1 hour of data
-
-export interface TempLogEntry {
-  timestamp: number; // Unix timestamp ms
-  temperature: number;
-  heating: boolean;
-  targetTemp: number;
-}
 
 export const HEAT_MODE_NAMES: Record<number, string> = {
   0xa1: "Steady",
@@ -149,7 +138,6 @@ class BluetoothService {
       try { this.device?.removeEventListener("gattserverdisconnected", this._disconnectHandler); } catch {}
     }
     this._disconnectHandler = () => {
-      this.stopTempLogging();
       this.stopHealthCheck();
       this.updateState({ connected: false, heating: false, deviceType: null });
       if (this._userDisconnected) {
@@ -228,16 +216,9 @@ class BluetoothService {
   // Suppress a9 profile/heatMode overrides for 2s after sending a profile-switch command.
   private profileChangedAt: number = 0;
 
-  // Temperature logging
-  private tempLog: TempLogEntry[] = [];
-  private tempLogInterval: number | null = null;
-  private connectionStartTime: number = 0;
-
   constructor() {
     this._boundHandleNotification = this.handleNotification.bind(this);
     this._healthCheckTimer = null;
-    // Load persisted temp log and profile data on startup
-    this.loadTempLog();
     this.loadProfileData();
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
@@ -247,7 +228,6 @@ class BluetoothService {
   // Detect hidden disconnects when tab is backgrounded (mobile Chrome drops BLE).
   private handleVisibilityChange = () => {
     if (document.visibilityState === 'visible' && this.state.connected && !this.server?.connected) {
-      this.stopTempLogging();
       this.stopHealthCheck();
       this.updateState({ connected: false, heating: false, deviceType: null });
       this._foundLogPending = true;
@@ -264,7 +244,6 @@ class BluetoothService {
     this.stopHealthCheck();
     this._healthCheckTimer = setInterval(() => {
       if (this.state.connected && !this.server?.connected) {
-        this.stopTempLogging();
         this.stopHealthCheck();
         this.updateState({ connected: false, heating: false, deviceType: null });
         this._foundLogPending = true;
@@ -305,81 +284,6 @@ class BluetoothService {
     }
   }
 
-  private loadTempLog() {
-    try {
-      const saved = localStorage.getItem(TEMP_LOG_STORAGE_KEY);
-      if (saved) {
-        this.tempLog = JSON.parse(saved);
-        console.log(`Loaded ${this.tempLog.length} temp log entries from storage`);
-      }
-    } catch (e) {
-      console.error("Failed to load temp log:", e);
-      this.tempLog = [];
-    }
-  }
-
-  private saveTempLog() {
-    try {
-      // Trim to max entries before saving
-      if (this.tempLog.length > MAX_TEMP_LOG_ENTRIES) {
-        this.tempLog = this.tempLog.slice(-MAX_TEMP_LOG_ENTRIES);
-      }
-      localStorage.setItem(TEMP_LOG_STORAGE_KEY, JSON.stringify(this.tempLog));
-    } catch (e) {
-      console.error("Failed to save temp log:", e);
-    }
-  }
-
-  private startTempLogging() {
-    this.connectionStartTime = Date.now();
-
-    // Add a "session start" marker
-    this.tempLog.push({
-      timestamp: this.connectionStartTime,
-      temperature: 0,
-      heating: false,
-      targetTemp: 0,
-    });
-
-    this.tempLogInterval = window.setInterval(() => {
-      if (this.state.connected && this.state.temperature > 0) {
-        this.tempLog.push({
-          timestamp: Date.now(),
-          temperature: this.state.temperature,
-          heating: this.state.heating,
-          targetTemp: this.state.targetTemp,
-        });
-
-        // Save periodically (every 10 entries)
-        if (this.tempLog.length % 10 === 0) {
-          this.saveTempLog();
-        }
-      }
-    }, TEMP_LOG_INTERVAL);
-  }
-
-  private stopTempLogging() {
-    if (this.tempLogInterval !== null) {
-      clearInterval(this.tempLogInterval);
-      this.tempLogInterval = null;
-    }
-    // Save on disconnect
-    this.saveTempLog();
-  }
-
-  getTempLog(): TempLogEntry[] {
-    return this.tempLog;
-  }
-
-  clearTempLog() {
-    this.tempLog = [];
-    localStorage.removeItem(TEMP_LOG_STORAGE_KEY);
-  }
-
-  getConnectionStartTime(): number {
-    return this.connectionStartTime;
-  }
-
   isSupported(): boolean {
     return !!navigator.bluetooth;
   }
@@ -401,6 +305,7 @@ class BluetoothService {
   // Start a persistent background scan — runs forever until connected, restarts on disconnect.
   startBackgroundScan() {
     if (this._scanning) return;
+    if (localStorage.getItem('switch2_autoconnect') === '0') return;
     if (!navigator.bluetooth?.getDevices) {
       if (!this._flagWarningShown) {
         console.log("Switch2: enable chrome://flags/#enable-web-bluetooth-new-permissions-backend for auto-connect");
@@ -417,7 +322,10 @@ class BluetoothService {
   }
 
   private async _runScanLoop() {
-    if (localStorage.getItem('switch2_autoconnect') === '0') return;
+    if (localStorage.getItem('switch2_autoconnect') === '0') {
+      this._scanning = false;
+      return;
+    }
     if (!this._scanLoggedOnce) {
       console.log("Switch2: scan started");
       this._scanLoggedOnce = true;
@@ -429,12 +337,16 @@ class BluetoothService {
     // Resolve target device once per scan session
     let switchDevice: BluetoothDevice | null = null;
     while (this._scanning && !switchDevice) {
+      if (this.state.connected || this._pickerOpen || this._userDisconnected) {
+        await new Promise(r => setTimeout(r, 250));
+        continue;
+      }
       try {
         const devices = await navigator.bluetooth.getDevices();
         const storedId = localStorage.getItem('switch2_device_id');
         switchDevice = storedId ? devices.find(d => d.id === storedId) || null : null;
       } catch { /* ignore */ }
-      if (!switchDevice) { await new Promise(r => setTimeout(r, 1000)); continue; }
+      if (!switchDevice) { await new Promise(r => setTimeout(r, 250)); continue; }
     }
     if (!switchDevice || !this._scanning) return;
 
@@ -451,7 +363,6 @@ class BluetoothService {
       this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this.startHealthCheck();
       await this.syncTime();
-      this.startTempLogging();
       try { localStorage.setItem('switch2_device_id', switchDevice!.id); } catch (_) {}
       if (this._foundLogPending) {
         console.log("Switch2: device found");
@@ -541,7 +452,6 @@ class BluetoothService {
       this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this.startHealthCheck();
       await this.syncTime();
-      this.startTempLogging();
       try { localStorage.setItem('switch2_device_id', switchDevice.id); } catch (_) {}
       return true;
     } catch {
@@ -572,7 +482,6 @@ class BluetoothService {
       this.updateState({ connected: true, deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this.startHealthCheck();
       await this.syncTime();
-      this.startTempLogging();
 
       // Remember this device and type for future autoconnect
       try { localStorage.setItem('switch2_device_id', this.device.id); } catch (_) {}
@@ -589,7 +498,6 @@ class BluetoothService {
     this._userDisconnected = true;
     this._scanning = false;
     this.stopHealthCheck();
-    this.stopTempLogging();
     // Force UI update immediately before GATT disconnect fires
     this.updateState({ connected: false, heating: false, deviceType: null });
     if (this.server?.connected) {
@@ -1034,10 +942,12 @@ class BluetoothService {
   }
 
   async startHeat(): Promise<boolean> {
+    this.updateState({ heating: true, countdown: 0 });
     return this.write(this.buildB9(true, false));
   }
 
   async stopHeat(): Promise<boolean> {
+    this.updateState({ heating: false, countdown: 0 });
     return this.write(this.buildB9(false, false));
   }
 
@@ -1053,10 +963,9 @@ class BluetoothService {
   // without updating the displayed brightness state
   async stealthFire(): Promise<boolean> {
     const savedBrightness = this.state.brightness;
-    // Override brightness in internal state for this packet only
     this.state = { ...this.state, brightness: 100 };
+    this.updateState({ heating: true, countdown: 0 });
     const result = await this.write(this.buildB9(true, false));
-    // Restore brightness in state (display stays at 0 in App.tsx until heat ends)
     this.state = { ...this.state, brightness: savedBrightness };
     return result;
   }

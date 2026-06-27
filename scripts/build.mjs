@@ -17,7 +17,7 @@ if (isRelease) {
   targetBase = `C:\\Users\\owl65\\Documents\\drdabber app\\release`;
 } else {
   state.testCount++;
-  version = `0.${state.testCount}`;
+  version = (state.testCount / 10).toFixed(1);
   targetBase = `C:\\Users\\owl65\\Documents\\drdabber app\\testing`;
 }
 

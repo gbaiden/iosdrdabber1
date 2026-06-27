@@ -34,7 +34,7 @@ function curveSummary(curve: CurvePoint[] | undefined, celsius?: boolean): strin
     .join(", ");
 }
 
-export function ProfileShare({ isOpen, onClose, profileTemps, profileModes, profileHoldTimes, profileCustomCurves, useCelsius, onImport }: Props) {
+export default function ProfileShare({ isOpen, onClose, profileTemps, profileModes, profileHoldTimes, profileCustomCurves, useCelsius, onImport }: Props) {
   const [tab, setTab] = useState<Tab>("export");
   const [selected, setSelected] = useState<Record<number, boolean>>({ 1: true, 2: true, 3: true, 4: true, 5: true });
   const [code, setCode] = useState("");

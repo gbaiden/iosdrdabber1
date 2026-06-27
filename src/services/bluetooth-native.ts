@@ -30,18 +30,6 @@ const SERVICE_UUIDS: [string, string, string][] = [
 ];
 
 
-// Temperature logging
-const TEMP_LOG_STORAGE_KEY = "switch2_temp_log";
-const TEMP_LOG_INTERVAL = 1000;
-const MAX_TEMP_LOG_ENTRIES = 3600;
-
-export interface TempLogEntry {
-  timestamp: number;
-  temperature: number;
-  heating: boolean;
-  targetTemp: number;
-}
-
 export const HEAT_MODE_NAMES: Record<number, string> = {
   0xa1: "Steady",
   0xb1: "Ascent",
@@ -129,85 +117,7 @@ class NativeBluetoothService {
   private writeQueue: Promise<boolean> = Promise.resolve(true);
   private stateCallback: StateCallback | null = null;
 
-  // Temperature logging
-  private tempLog: TempLogEntry[] = [];
-  private tempLogInterval: number | null = null;
-  private connectionStartTime: number = 0;
-
-  constructor() {
-    this.loadTempLog();
-  }
-
-  private loadTempLog() {
-    try {
-      const saved = localStorage.getItem(TEMP_LOG_STORAGE_KEY);
-      if (saved) {
-        this.tempLog = JSON.parse(saved);
-        console.log(`Loaded ${this.tempLog.length} temp log entries from storage`);
-      }
-    } catch (e) {
-      console.error("Failed to load temp log:", e);
-      this.tempLog = [];
-    }
-  }
-
-  private saveTempLog() {
-    try {
-      if (this.tempLog.length > MAX_TEMP_LOG_ENTRIES) {
-        this.tempLog = this.tempLog.slice(-MAX_TEMP_LOG_ENTRIES);
-      }
-      localStorage.setItem(TEMP_LOG_STORAGE_KEY, JSON.stringify(this.tempLog));
-    } catch (e) {
-      console.error("Failed to save temp log:", e);
-    }
-  }
-
-  private startTempLogging() {
-    this.connectionStartTime = Date.now();
-
-    this.tempLog.push({
-      timestamp: this.connectionStartTime,
-      temperature: 0,
-      heating: false,
-      targetTemp: 0,
-    });
-
-    this.tempLogInterval = window.setInterval(() => {
-      if (this.state.connected && this.state.temperature > 0) {
-        this.tempLog.push({
-          timestamp: Date.now(),
-          temperature: this.state.temperature,
-          heating: this.state.heating,
-          targetTemp: this.state.targetTemp,
-        });
-
-        if (this.tempLog.length % 10 === 0) {
-          this.saveTempLog();
-        }
-      }
-    }, TEMP_LOG_INTERVAL);
-  }
-
-  private stopTempLogging() {
-    if (this.tempLogInterval !== null) {
-      clearInterval(this.tempLogInterval);
-      this.tempLogInterval = null;
-    }
-    this.saveTempLog();
-  }
-
-  getTempLog(): TempLogEntry[] {
-    return this.tempLog;
-  }
-
-  clearTempLog() {
-    this.tempLog = [];
-    localStorage.removeItem(TEMP_LOG_STORAGE_KEY);
-  }
-
-  getConnectionStartTime(): number {
-    return this.connectionStartTime;
-  }
+  constructor() {}
 
   isSupported(): boolean {
     // Always supported in Tauri with blec plugin
@@ -245,7 +155,6 @@ class NativeBluetoothService {
       await this.setupNotifications();
       this.updateState({ connected: true, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       await this.syncTime();
-      this.startTempLogging();
 
       return true;
     } catch {
@@ -368,7 +277,6 @@ class NativeBluetoothService {
 
       this.updateState({ connected: true, deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       await this.syncTime();
-      this.startTempLogging();
 
       return true;
     } catch (error) {
@@ -378,7 +286,6 @@ class NativeBluetoothService {
   }
 
   private handleDisconnect() {
-    this.stopTempLogging();
     this.updateState({ connected: false, heating: false, deviceType: null });
     this.deviceAddress = null;
   }
@@ -397,7 +304,6 @@ class NativeBluetoothService {
   }
 
   async disconnect(): Promise<void> {
-    this.stopTempLogging();
     try {
       await blecDisconnect();
     } catch (e) {
