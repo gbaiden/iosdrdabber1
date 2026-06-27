@@ -39,8 +39,10 @@ interface IBluetoothService {
 // Import the web service directly - always available as fallback
 import { bluetoothService as webService } from "./bluetooth";
 
-// Detect if running in Tauri - if so, native BLE is always supported
-const isTauri = typeof window !== "undefined" && ("__TAURI__" in window || "__TAURI_INTERNALS__" in window);
+// Detect environment
+const hasWindow = typeof window !== "undefined";
+const isCapacitor = hasWindow && typeof (window as any).Capacitor !== "undefined" && !!(window as any).Capacitor.isNative;
+const isTauri = hasWindow && ("__TAURI__" in window || "__TAURI_INTERNALS__" in window);
 
 let _service: IBluetoothService | null = null;
 let _servicePromise: Promise<IBluetoothService> | null = null;
@@ -48,11 +50,17 @@ let _servicePromise: Promise<IBluetoothService> | null = null;
 async function getService(): Promise<IBluetoothService> {
   if (_service) return _service as IBluetoothService;
 
-  if (isTauri) {
+  if (isCapacitor) {
     try {
-      // Import native service - will use tauri-plugin-blec
+      const { bluetoothService: capService } = await import("./bluetooth-capacitor");
+      _service = capService as any;
+    } catch (e) {
+      console.warn("Failed to load Capacitor bluetooth, falling back to web:", e);
+      _service = webService;
+    }
+  } else if (isTauri) {
+    try {
       const { bluetoothService: nativeService } = await import("./bluetooth-native");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       _service = nativeService as any;
     } catch (e) {
       console.warn("Failed to load native bluetooth, falling back to web:", e);
@@ -61,7 +69,6 @@ async function getService(): Promise<IBluetoothService> {
   } else {
     _service = webService;
   }
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
   return _service!;
 }
 
