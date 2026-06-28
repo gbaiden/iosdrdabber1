@@ -1,0 +1,7 @@
+Header set Access-Control-Allow-Origin "*"
+Header set Access-Control-Allow-Methods "GET, OPTIONS"
+Header set Access-Control-Allow-Headers "Content-Type"
+
+<FilesMatch "\.apk$">
+  Header set Content-Type application/vnd.android.package-archive
+</FilesMatch>

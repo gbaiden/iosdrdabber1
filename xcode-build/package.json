@@ -1,0 +1,26 @@
+{
+  "name": "ios-build",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "tsc -b && vite build"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^8.0.0",
+    "@capacitor/app": "^8.1.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/filesystem": "^8.1.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0",
+    "@capacitor/ios": "^8.0.0",
+    "@types/react": "^19.2.5",
+    "@types/react-dom": "^19.2.3",
+    "@types/web-bluetooth": "^0.0.21",
+    "@vitejs/plugin-react": "^5.1.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4"
+  }
+}

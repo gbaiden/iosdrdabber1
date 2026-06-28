@@ -26,7 +26,7 @@ const targetDir = join(targetBase, version);
 writeFileSync(statePath, JSON.stringify(state, null, 2));
 
 console.log(`Building version ${version} → ${targetDir}...`);
-execSync('tsc -b && vite build', { stdio: 'inherit', cwd: '.' });
+execSync('npx tsc -b && npx vite build', { stdio: 'inherit', cwd: '.' });
 
 if (rmSync.length === 3) rmSync(targetDir, { recursive: true, force: true });
 else {

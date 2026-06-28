@@ -5,6 +5,8 @@ import { DeviceCurvePanel } from "./components/DeviceCurvePanel";
 import LightDrawer from "./components/LightDrawer";
 import StatsDrawer from "./components/StatsDrawer";
 import { bluetoothService } from "./services";
+import { checkForUpdate } from "./services/update";
+import UpdateDialog from "./components/UpdateDialog";
 import "./App.css";
 
 function fToC(f: number): number {
@@ -93,13 +95,15 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cleanCountdown]);
 
-  // First-visit disclaimer
-  const [showDisclaimer, setShowDisclaimer] = useState(() => {
-    return !localStorage.getItem('switch2_disclaimer_accepted');
+  // Native app promo for Android web visitors (not shown inside the native app itself)
+  const isAndroid = /android/i.test(navigator.userAgent);
+  const isNativeApp = typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform();
+  const [showNativePromo, setShowNativePromo] = useState(() => {
+    return !isNativeApp && isAndroid && !localStorage.getItem('switch2_native_promo_dismissed');
   });
-  const acceptDisclaimer = () => {
-    localStorage.setItem('switch2_disclaimer_accepted', '1');
-    setShowDisclaimer(false);
+  const dismissNativePromo = () => {
+    localStorage.setItem('switch2_native_promo_dismissed', '1');
+    setShowNativePromo(false);
   };
 
   // Hold duration (seconds, auto-releases hold after this long)
@@ -230,10 +234,20 @@ export default function App() {
     }
   }, [hasPermissionsBackend]);
 
+  // Check for updates on mount
+  useEffect(() => {
+    checkForUpdate().then(result => {
+      if (result) setUpdateInfo(result);
+    });
+  }, []);
+
   // Local UI state
   const [useCelsius, setUseCelsius] = useState(false);
   const [stealthFireEnabled, setStealthFireEnabled] = useState(false);
   const stealthPrevBrightness = useRef(100);
+
+  // Auto-update check
+  const [updateInfo, setUpdateInfo] = useState<{ versionName: string; changelog: string; apkUrl: string } | null>(null);
 
 
 
@@ -743,8 +757,10 @@ export default function App() {
               )}
               {state.heating ? (
                 <div className="fire-btn-heating">
-                  <button className="fire-btn-add-time"
-                    onClick={addTime} disabled={!isConnected}>+10</button>
+                  {state.countdown <= 80 && state.sessionExtend < state.maxExtensions && !state.sessionMaxReached && (
+                    <button className="fire-btn-add-time"
+                      onClick={addTime} disabled={!isConnected}>+10</button>
+                  )}
                   <button className="fire-btn-stop"
                     onClick={stopHeat} disabled={!isConnected}>Stop</button>
                 </div>
@@ -881,17 +897,32 @@ export default function App() {
         </div>
       )}
 
-      {/* First-visit disclaimer */}
-      {showDisclaimer && (
+      {/* Native app promo for Android users */}
+      {showNativePromo && (
         <div className="disclaimer-overlay">
           <div className="disclaimer-box">
-            <h2 className="disclaimer-title">Disclaimer</h2>
+            <h2 className="disclaimer-title">Get the Native App</h2>
             <p className="disclaimer-body">
-              This controller was built by an independent developer. It is <strong>not developed or endorsed by Dr. Dabber</strong>,
-              so if something goes sideways with the app, their support team won't be able to help. Reach out to the developer instead at{" "}
-              <a href="mailto:contact@skrunk.org" style={{color: "#00aaff"}}>contact@skrunk.org</a>.
+              The web version works great, but the native Android app gives you:
             </p>
-            <button className="disclaimer-btn" onClick={acceptDisclaimer}>Dismiss</button>
+            <ul className="disclaimer-body" style={{ paddingLeft: 18, margin: 0 }}>
+              <li>Works offline, no internet needed once installed</li>
+              <li>Reliable BLE reconnection after disconnects</li>
+              <li>Better performance and background operation</li>
+            </ul>
+            <div className="clean-btn-row">
+              <a
+                className="disclaimer-btn promo-download-btn"
+                href="https://update.skrunk.org/apks/skrunkcontrollerv1.1.1.apk"
+                onClick={dismissNativePromo}
+                style={{ textDecoration: "none", textAlign: "center" }}
+              >
+                Download
+              </a>
+              <button className="disclaimer-btn promo-dismiss-btn" onClick={dismissNativePromo}>
+                Dismiss
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -946,6 +977,15 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Update Available dialog */}
+      {updateInfo && (
+        <UpdateDialog
+          versionName={updateInfo.versionName}
+          changelog={updateInfo.changelog}
+          apkUrl={updateInfo.apkUrl}
+          onDismiss={() => setUpdateInfo(null)} />
       )}
 
       {/* Auto Connect info popup */}

@@ -1,0 +1,1154 @@
+// BLE UUIDs
+// Switch 2
+const SERVICE_UUID = "0000fee7-0000-1000-8000-00805f9b34fb";
+const WRITE_CHAR_UUID = "0000fec1-0000-1000-8000-00805f9b34fb";
+const NOTIFY_CHAR_UUID = "0000fec2-0000-1000-8000-00805f9b34fb";
+// Switch Go (Skrunk Go) — advertised service UUID
+const SWITCHGO_ADVERTISED_UUID = "000055e4-0000-1000-8000-00805f9b34fb";
+// Switch Go (Skrunk Go) — data service & characteristics
+const SWITCHGO_SERVICE_UUID = "55535343-fe7d-4ae5-8fa9-9fafd205e455";
+const SWITCHGO_WRITE_UUID = "5833ff02-9b8b-5191-6142-22a4536ef123";
+const SWITCHGO_NOTIFY_UUID = "5833ff03-9b8b-5191-6142-22a4536ef123";
+// Switch Go fallback characteristic UUIDs (original official app values)
+const SWITCHGO_FALLBACK_WRITE_UUID = "49535343-8841-43f4-a8d4-ecbe34729bb3";
+const SWITCHGO_FALLBACK_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
+
+const PROFILE_MODES_KEY = "switch2_profile_modes";
+const PROFILE_TEMPS_KEY = "switch2_profile_temps";
+const PROFILE_HOLD_TIMES_KEY = "switch2_profile_hold_times";
+
+export const HEAT_MODE_NAMES: Record<number, string> = {
+  0xa1: "Steady",
+  0xb1: "Ascent",
+  0xc1: "Descent",
+  0xd1: "Valley",
+  0xe1: "Hill",
+  0xf1: "Custom",
+};
+
+export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string }[] = [
+  { value: 0x00, name: 'Stealth', category: 'stealth' },
+  { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
+  { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
+  { value: 0x04, name: 'Cyan', category: 'solid', color: '#06b6d4' },
+  { value: 0x05, name: 'Green', category: 'solid', color: '#22c55e' },
+  { value: 0x06, name: 'Yellow', category: 'solid', color: '#eab308' },
+  { value: 0x07, name: 'Orange', category: 'solid', color: '#f97316' },
+  { value: 0x08, name: 'Red', category: 'solid', color: '#ef4444' },
+  { value: 0x09, name: 'Pink', category: 'solid', color: '#ec4899' },
+  { value: 0x0a, name: 'Cali Sunset', category: 'theme' },
+  { value: 0x0b, name: 'Purple Haze', category: 'theme' },
+  { value: 0x0c, name: 'Northern Lights', category: 'theme' },
+  { value: 0x0d, name: 'Vegas Nights', category: 'theme' },
+  { value: 0x0e, name: 'Blue Dream', category: 'theme' },
+  { value: 0x0f, name: 'Strawberry Cough', category: 'theme' },
+  { value: 0x10, name: 'Florida Groves', category: 'theme' },
+  { value: 0x11, name: 'Lime Light', category: 'theme' },
+  { value: 0x18, name: 'Blue Cheese', category: 'theme' },
+  { value: 0x19, name: 'Golden Goat', category: 'theme' },
+  { value: 0x1a, name: 'Grape Ape', category: 'theme' },
+  { value: 0x1b, name: 'Miami Vice', category: 'theme' },
+  { value: 0x1c, name: 'Purple Urkle', category: 'theme' },
+];
+
+export const HEAT_MODES = [0xa1, 0xb1, 0xc1, 0xd1, 0xe1, 0xf1] as const;
+
+export interface DeviceCurvePoint {
+  tempF: number;  // 250–650°F
+  timeSecs: number; // 0–90s
+}
+
+export interface DeviceStats {
+  favoriteTempF: number;
+  totalHeatingCycles: number;
+  mostCyclesInADay: number;
+  totalChargeCycles: number;
+  favoriteHeatingProfile: number;
+  favoriteHoldTime: number;
+  totalTimeSeconds: number;
+}
+
+export interface DeviceState {
+  connected: boolean;
+  deviceType: 'switch2' | 'switchgo' | null;
+  temperature: number;
+  targetTemp: number;
+  heating: boolean;
+  countdown: number;
+  battery: number;
+  profile: number;
+  heatMode: number;
+  profileTemps: Record<number, number>;
+  profileModes: Record<number, number>;
+  holdActive: boolean;
+  haptic: boolean;
+  brightness: number;
+  autoShutOff: number;
+  charging: boolean;
+  lightMode: number;
+  holdTime: number;
+  profileHoldTimes: Record<number, number>;
+  customCurve: DeviceCurvePoint[];
+  profileCustomCurves: Record<number, DeviceCurvePoint[]>;
+  a3ReceivedCount: number; // fresh a3 packets received since last connect
+  a9ReceivedCount: number; // fresh a9 packets received since last connect
+  stats: DeviceStats | null;
+  sessionExtend: number; // 0-9, number of +10s extensions applied
+  sessionMaxReached: boolean; // true if countdown hit 90 at any point this session
+  maxExtensions: number; // max +10 presses allowed this session
+}
+
+export const initialState: DeviceState = {
+  connected: false,
+  deviceType: null,
+  temperature: 0,
+  targetTemp: 0,
+  heating: false,
+  countdown: 0,
+  battery: 0,
+  profile: 0,
+  heatMode: 0,
+  profileTemps: {},
+  profileModes: {},
+  holdActive: false,
+  haptic: true,
+  brightness: 100,
+  autoShutOff: 15,
+  charging: false,
+  lightMode: 0x1a,
+  holdTime: 0, // 0 = not yet read from device
+  profileHoldTimes: {},
+  customCurve: [],
+  profileCustomCurves: {},
+  a3ReceivedCount: 0,
+  a9ReceivedCount: 0,
+  stats: null,
+  sessionExtend: 0,
+  sessionMaxReached: false,
+  maxExtensions: 0,
+};
+
+type StateCallback = (state: Partial<DeviceState>) => void;
+
+class BluetoothService {
+  private device: BluetoothDevice | null = null;
+  private server: BluetoothRemoteGATTServer | null = null;
+  private writeChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private notifyChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private _boundHandleNotification: (event: Event) => void;
+  private _disconnectHandler: ((event: Event) => void) | null = null;
+
+  private setupDisconnectHandler(dev: BluetoothDevice) {
+    // Remove stale handler to prevent accumulation across reconnect cycles
+    if (this._disconnectHandler) {
+      try { this.device?.removeEventListener("gattserverdisconnected", this._disconnectHandler); } catch {}
+    }
+    this._disconnectHandler = () => {
+      this.stopHealthCheck();
+      this.updateState({ connected: false, heating: false, deviceType: null });
+      if (this._userDisconnected) return;
+      if (localStorage.getItem('switch2_autoconnect') === '0') return;
+      this._foundLogPending = true;
+      this._scanning = false;
+      setTimeout(() => this.startBackgroundScan(), 15000);
+    };
+    dev.addEventListener("gattserverdisconnected", this._disconnectHandler);
+  }
+
+  private async setupNotifications(char: BluetoothRemoteGATTCharacteristic) {
+    // Remove stale listener from previous characteristic before setting up new one
+    if (this.notifyChar && this.notifyChar !== char) {
+      try { this.notifyChar.removeEventListener("characteristicvaluechanged", this._boundHandleNotification); } catch {}
+    }
+    this.notifyChar = char;
+    await char.startNotifications();
+    char.addEventListener("characteristicvaluechanged", this._boundHandleNotification);
+  }
+
+  private async discoverService(): Promise<{write: BluetoothRemoteGATTCharacteristic, notify: BluetoothRemoteGATTCharacteristic}> {
+    const tries: [string, string, string][] = [
+      [SWITCHGO_SERVICE_UUID, SWITCHGO_WRITE_UUID, SWITCHGO_NOTIFY_UUID],
+      [SWITCHGO_SERVICE_UUID, SWITCHGO_FALLBACK_WRITE_UUID, SWITCHGO_FALLBACK_NOTIFY_UUID],
+      [SWITCHGO_ADVERTISED_UUID, SWITCHGO_WRITE_UUID, SWITCHGO_NOTIFY_UUID],
+      [SWITCHGO_ADVERTISED_UUID, SWITCHGO_FALLBACK_WRITE_UUID, SWITCHGO_FALLBACK_NOTIFY_UUID],
+      [SERVICE_UUID, WRITE_CHAR_UUID, NOTIFY_CHAR_UUID],
+    ];
+    for (const [svc, w, n] of tries) {
+      try {
+        const service = await this.server!.getPrimaryService(svc);
+        const write = await service.getCharacteristic(w);
+        const notify = await service.getCharacteristic(n);
+        return { write, notify };
+      } catch { /* try next */ }
+    }
+    throw new Error("No matching BLE service found");
+  }
+  private state: DeviceState = { ...initialState };
+  private writeQueue: Promise<boolean> = Promise.resolve(true);
+  private stateCallback: StateCallback | null = null;
+  private _scanning = false;
+  private _flagWarningShown = false;
+  private _scanLoggedOnce = false;
+  private _foundLogPending = false;
+  private _userDisconnected = false;
+  private _pickerOpen = false;
+
+  // Hold state
+  private preHoldMode: number = 0xc1;
+  private preHoldTemp: number = 480;
+  // _holdActive mirrors state.holdActive but is always set BEFORE updateState calls
+  // so all notification handlers can safely read it at any point in the call stack.
+  private _holdActive: boolean = false;
+  // Timestamp of when hold was entered. For 3s after entering, notifications cannot clear holdActive
+  // (covers the full stop→mode→temp→restart BLE sequence which takes ~1.5s)
+  private holdEnteredAt: number = 0;
+
+  // Deferred stats refresh after heating ends
+  private statsRefreshTimer: number | null = null;
+
+  // Stealth mode: suppress brightness updates from a9 notifications
+  private stealthMode: boolean = false;
+  // Track previous heating state to detect device-triggered transitions
+  private prevHeating: boolean = false;
+
+  // Command timestamps — guard a9 handler against overwriting optimistic state
+  // with stale device echoes that haven't processed the command yet.
+  private _lastStartAt = 0;
+  private _lastStopAt = 0;
+  private _lastAddTimeAt = 0;
+  private readonly CMD_COOLDOWN = 500;
+  // Per MD: must not echo back settings until at least one a9 has been received —
+  // 0 is a valid brightness (stealth), so we can't distinguish "default" from "device reported 0" without this flag.
+  private settingsReceived: boolean = false;
+  // Per MD / C++ reference: ignore a5 echoes for 2s after sending a b5 mode-change,
+  // because the device echoes the OLD mode before finishing the switch.
+  private modeChangedAt: number = 0;
+  // Suppress a9 profile/heatMode overrides for 2s after sending a profile-switch command.
+  private profileChangedAt: number = 0;
+
+  constructor() {
+    this._boundHandleNotification = this.handleNotification.bind(this);
+    this._healthCheckTimer = null;
+    this.loadProfileData();
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private _healthCheckTimer: ReturnType<typeof setInterval> | null = null;
+
+  // Detect hidden disconnects when tab is backgrounded (mobile Chrome drops BLE).
+  private handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible' && this.state.connected && !this.server?.connected) {
+      this.stopHealthCheck();
+      this.updateState({ connected: false, heating: false, deviceType: null });
+      if (this._userDisconnected) return;
+      this._foundLogPending = true;
+      this._scanning = false;
+      if (localStorage.getItem('switch2_autoconnect') !== '0') {
+        setTimeout(() => this.startBackgroundScan(), 5000);
+      }
+    }
+  };
+
+  // Periodic health check — server.connected reflects actual transport state
+  // even if gattserverdisconnected event was lost (e.g., tab backgrounded).
+  private startHealthCheck() {
+    this.stopHealthCheck();
+    this._healthCheckTimer = setInterval(() => {
+      if (this.state.connected && !this.server?.connected) {
+        this.stopHealthCheck();
+        this.updateState({ connected: false, heating: false, deviceType: null });
+        if (this._userDisconnected) return;
+        this._foundLogPending = true;
+        this._scanning = false;
+        if (localStorage.getItem('switch2_autoconnect') !== '0') {
+          setTimeout(() => this.startBackgroundScan(), 5000);
+        }
+      }
+    }, 5000);
+  }
+
+  private stopHealthCheck() {
+    if (this._healthCheckTimer !== null) {
+      clearInterval(this._healthCheckTimer);
+      this._healthCheckTimer = null;
+    }
+  }
+
+  private loadProfileData() {
+    try {
+      const modes = localStorage.getItem(PROFILE_MODES_KEY);
+      if (modes) this.state.profileModes = JSON.parse(modes);
+      const curves = localStorage.getItem('switch2_profile_custom_curves');
+      if (curves) {
+        const parsed: Record<number, DeviceCurvePoint[]> = JSON.parse(curves);
+        // Clean old zero-padded entries
+        for (const k of Object.keys(parsed)) {
+          parsed[+k] = parsed[+k].filter(p => p.tempF >= 250);
+        }
+        this.state.profileCustomCurves = parsed;
+      }
+      const temps = localStorage.getItem(PROFILE_TEMPS_KEY);
+      if (temps) this.state.profileTemps = JSON.parse(temps);
+      const holds = localStorage.getItem(PROFILE_HOLD_TIMES_KEY);
+      if (holds) this.state.profileHoldTimes = JSON.parse(holds);
+    } catch (e) {
+      console.error("Failed to load profile data:", e);
+    }
+  }
+
+  isSupported(): boolean {
+    return !!navigator.bluetooth;
+  }
+
+  // Check if the new permissions backend is available (getDevices exists)
+  hasPermissionsBackend(): boolean {
+    return !!navigator.bluetooth?.getDevices;
+  }
+
+  setStateCallback(callback: StateCallback) {
+    this.stateCallback = callback;
+  }
+
+  private updateState(partial: Partial<DeviceState>) {
+    this.state = { ...this.state, ...partial };
+    this.stateCallback?.(partial);
+  }
+
+  // Start a persistent background scan — runs forever until connected, restarts on disconnect.
+  startBackgroundScan() {
+    if (this._scanning) return;
+    if (localStorage.getItem('switch2_autoconnect') === '0') return;
+    if (!navigator.bluetooth?.getDevices) {
+      if (!this._flagWarningShown) {
+        console.log("Switch2: enable chrome://flags/#enable-web-bluetooth-new-permissions-backend for auto-connect");
+        this._flagWarningShown = true;
+      }
+      return;
+    }
+    this._scanning = true;
+    this._runScanLoop();
+  }
+
+  stopBackgroundScan() {
+    this._scanning = false;
+  }
+
+  private async _runScanLoop() {
+    if (localStorage.getItem('switch2_autoconnect') === '0') {
+      this._scanning = false;
+      return;
+    }
+    if (!this._scanLoggedOnce) {
+      console.log("Switch2: scan started");
+      this._scanLoggedOnce = true;
+    }
+    this._foundLogPending = true;
+
+    if (!navigator.bluetooth?.getDevices) return;
+
+    // Resolve target device once per scan session
+    let switchDevice: BluetoothDevice | null = null;
+    while (this._scanning && !switchDevice) {
+      if (this.state.connected || this._pickerOpen || this._userDisconnected) {
+        await new Promise(r => setTimeout(r, 250));
+        continue;
+      }
+      try {
+        const devices = await navigator.bluetooth.getDevices();
+        const storedId = localStorage.getItem('switch2_device_id');
+        switchDevice = storedId ? devices.find(d => d.id === storedId) || null : null;
+      } catch { /* ignore */ }
+      if (!switchDevice) { await new Promise(r => setTimeout(r, 250)); continue; }
+    }
+    if (!switchDevice || !this._scanning) return;
+
+    this.device = switchDevice;
+    this.setupDisconnectHandler(switchDevice);
+
+    // finalize: wire up characteristics after gatt.connect()
+    const finalize = async () => {
+      const { write, notify } = await this.discoverService();
+      this.writeChar = write;
+      await this.setupNotifications(notify);
+      // Reset counters before syncTime to avoid race (see connect())
+      const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
+      this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      this.startHealthCheck();
+      await this.syncTime();
+      try { localStorage.setItem('switch2_device_id', switchDevice!.id); } catch (_) {}
+      if (this._foundLogPending) {
+        console.log("Switch2: device found");
+        this._foundLogPending = false;
+      }
+    };
+
+    // Start watchAdvertisements ONCE — fires instantly when device broadcasts.
+    // watchAdvertisements() requires a user gesture on initial page load, so we also
+    // hook into the first user interaction as a fallback.
+    const supportsWatch = typeof (switchDevice as any).watchAdvertisements === 'function';
+    if (supportsWatch) {
+      const onAdvert = async () => {
+        if (this.state.connected || !this._scanning || this._pickerOpen) return;
+        try {
+          this.server = await switchDevice!.gatt!.connect();
+          if (!this._scanning || this.state.connected) {
+            try { if (this.server.connected) this.server.disconnect(); } catch { /* ignore */ }
+            return;
+          }
+          await finalize();
+        } catch { /* poll loop will retry */ }
+      };
+      switchDevice.addEventListener('advertisementreceived', onAdvert, { once: true });
+
+      let watchStarted = false;
+      const startWatch = () => {
+        if (watchStarted) return;
+        watchStarted = true;
+        try {
+          const p = (switchDevice as any).watchAdvertisements();
+          if (p && typeof p.catch === 'function') p.catch(() => { watchStarted = false; });
+        } catch { watchStarted = false; }
+      };
+
+      // Try immediately (works if there was a prior gesture / existing session)
+      startWatch();
+
+      // Also hook into first user interaction so page-load case gets a gesture
+      const gestureEvents = ['click', 'keydown', 'touchstart', 'pointerdown'] as const;
+      const onGesture = () => {
+        gestureEvents.forEach(e => document.removeEventListener(e, onGesture));
+        startWatch();
+      };
+      gestureEvents.forEach(e => document.addEventListener(e, onGesture, { once: true, passive: true }));
+    }
+
+    // Poll with direct gatt.connect() every 500ms on desktop (faster fallback) 
+    // vs 1s on mobile for battery. Better desktop Chromium fallback when watchAdvertisements not available.
+    const pollInterval = /mobile|android|iphone|ipad|ipod/i.test(navigator.userAgent) ? 1000 : 500;
+    while (this._scanning) {
+      if (this.state.connected || this._pickerOpen || this._userDisconnected) {
+        await new Promise(r => setTimeout(r, pollInterval));
+        continue;
+      }
+      try {
+        this.server = await switchDevice.gatt!.connect();
+        if (!this._scanning || this._userDisconnected || this.state.connected) {
+          if (this.server?.connected) try { this.server.disconnect(); } catch { /* ignore */ }
+          break;
+        }
+        await finalize();
+      } catch { /* not ready yet */ }
+      await new Promise(r => setTimeout(r, pollInterval));
+    }
+
+    // Clean up watcher when scan stops
+    try { (switchDevice as any).unwatchAdvertisements?.(); } catch { /* ignore */ }
+  }
+
+  // Single-attempt auto-connect (kept for external callers / native proxy).
+  async tryAutoConnect(): Promise<boolean> {
+    if (localStorage.getItem('switch2_autoconnect') === '0') return false;
+    if (!navigator.bluetooth?.getDevices) return false;
+    try {
+      const devices = await navigator.bluetooth.getDevices();
+      const storedId = localStorage.getItem('switch2_device_id');
+      const switchDevice = storedId ? devices.find(d => d.id === storedId) || null : null;
+      if (!switchDevice) return false;
+      this.device = switchDevice;
+      this.server = await switchDevice.gatt!.connect();
+      const { write, notify } = await this.discoverService();
+      this.writeChar = write;
+      await this.setupNotifications(notify);
+      // Reset counters before syncTime to avoid race (see connect())
+      const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
+      this._userDisconnected = false;
+      this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      this.startHealthCheck();
+      await this.syncTime();
+      try { localStorage.setItem('switch2_device_id', switchDevice.id); } catch (_) {}
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async connect(deviceType: 'switch2' | 'switchgo'): Promise<boolean> {
+    try {
+      const targetUuid = deviceType === 'switchgo' ? SWITCHGO_ADVERTISED_UUID : SERVICE_UUID;
+      this._pickerOpen = true;
+      this.device = await navigator.bluetooth.requestDevice({
+        filters: [
+          { services: [targetUuid] },
+        ],
+        optionalServices: [SWITCHGO_ADVERTISED_UUID, SWITCHGO_SERVICE_UUID, SERVICE_UUID],
+      });
+      this._pickerOpen = false;
+      this.setupDisconnectHandler(this.device);
+
+      this.server = await this.device.gatt!.connect();
+      const { write, notify } = await this.discoverService();
+      this.writeChar = write;
+      await this.setupNotifications(notify);
+
+      // Reset counters BEFORE syncTime to avoid race where a9/a3 packets arrive
+      // during the B1 await and get wiped by the state update.
+      this._userDisconnected = false;
+      this.updateState({ connected: true, deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      this.startHealthCheck();
+      await this.syncTime();
+
+      // Remember this device and type for future autoconnect
+      try { localStorage.setItem('switch2_device_id', this.device.id); } catch (_) {}
+      try { localStorage.setItem('switch2_device_type', deviceType); } catch (_) {}
+
+      return true;
+    } catch {
+      this._pickerOpen = false;
+      return false;
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    this._userDisconnected = true;
+    this._scanning = false;
+    this.stopHealthCheck();
+    // Force UI update immediately before GATT disconnect fires
+    this.updateState({ connected: false, heating: false, deviceType: null });
+    if (this.server?.connected) {
+      this.server.disconnect();
+    }
+    this.device = null;
+    this.server = null;
+    this.writeChar = null;
+    this.notifyChar = null;
+    this.settingsReceived = false;
+  }
+
+  private handleNotification(event: Event) {
+    try {
+      const target = event.target as BluetoothRemoteGATTCharacteristic;
+      // Ignore notifications from stale characteristic objects (leftover from old connections)
+      if (target !== this.notifyChar) return;
+      const val = target.value;
+      if (!val) return;
+      const data = new Uint8Array(val.buffer);
+
+    if (data.length < 2) return;
+    const cmd = data[0];
+
+    if (cmd === 0xa9 && data.length >= 17) {
+      this.settingsReceived = true;
+      const a9ReceivedCount = this.state.a9ReceivedCount + 1;
+      const newProfile = data[3];
+      const lightMode = data[6];
+      const isHeating = data[7] === 0xaa;
+      const autoShutOff = data[8];
+      // data[9] = heat mode (confirmed by ESPHome YAML: x[9] is mode byte in a9)
+      const a9Mode = data.length >= 10 ? data[9] : 0;
+      const temperature = (data[10] << 8) | data[11];
+      const countdown = data[13];
+      const haptic = data[14] === 0xaa;
+      const sessionExtend = data.length >= 16 ? data[15] : this.state.sessionExtend;
+      const battery = data[16];
+      const charging = data.length >= 18 ? data[17] === 0xaa : false;
+      // Only update brightness from device if stealth mode is off
+      const brightness = (!this.stealthMode && data.length >= 19)
+        ? data[18]
+        : this.state.brightness;
+
+      // Guard: don't let stale a9 echoes overwrite optimistic heating state
+      // for 500ms after we sent a start/stop command.
+      const now = Date.now();
+      const recentStart  = (now - this._lastStartAt) < this.CMD_COOLDOWN;
+      const recentStop   = (now - this._lastStopAt) < this.CMD_COOLDOWN;
+      const recentAdd    = (now - this._lastAddTimeAt) < this.CMD_COOLDOWN;
+      const effectiveHeating =
+        (!isHeating && recentStart) ? true  :  // device hasn't processed our start yet
+        (!isHeating && recentAdd)   ? true  :  // device hasn't processed our addTime yet
+        (isHeating && recentStop)  ? false :  // device hasn't processed our stop yet
+        isHeating;
+
+      const updates: Partial<DeviceState> = {
+        lightMode,
+        heating: effectiveHeating,
+        autoShutOff,
+        temperature,
+        countdown,
+        haptic,
+        battery,
+        charging,
+        brightness,
+        sessionExtend,
+        connected: true,
+        a9ReceivedCount,
+      };
+
+      // If we just sent addTime, skip overwriting countdown and sessionExtend — let optimistic values stand
+      if (recentAdd) {
+        delete updates.countdown;
+        delete updates.sessionExtend;
+      }
+
+      if (!recentAdd && countdown >= 90 && !this.state.sessionMaxReached) {
+        updates.sessionMaxReached = true;
+      }
+
+      // Update per-profile mode from a9[9] — authoritative, but suppress during cooldowns
+      // to avoid device echoes of the old mode/profile flickering the UI.
+      const modeCooldown = (Date.now() - this.modeChangedAt) < 2000;
+      const profileCooldown = (Date.now() - this.profileChangedAt) < 2000;
+      const validModes = [0xa1, 0xb1, 0xc1, 0xd1, 0xe1, 0xf1];
+
+      // During profile-switch cooldown, only accept a9 packets that match the profile
+      // we optimistically switched to — ignore stale packets for the old profile.
+      if (!profileCooldown || newProfile === this.state.profile) {
+        if (!modeCooldown && newProfile >= 1 && newProfile <= 5 && validModes.includes(a9Mode)) {
+          const profileModes = { ...this.state.profileModes, [newProfile]: a9Mode };
+          updates.profileModes = profileModes;
+          try { localStorage.setItem('switch2_profile_modes', JSON.stringify(profileModes)); } catch (_) {}
+          // Only update displayed heatMode when the a9 profile matches what we're showing
+          if (!this._holdActive && newProfile === this.state.profile) updates.heatMode = a9Mode;
+        } else if (!modeCooldown && !this._holdActive && newProfile === this.state.profile) {
+          // a9 mode byte unrecognised — fall back to stored mode for this profile
+          const storedMode = this.state.profileModes[newProfile];
+          if (storedMode) updates.heatMode = storedMode;
+        }
+
+        // Profile changed — also restore stored target temp.
+        // Skip during hold — hold owns targetTemp for the duration.
+        if (newProfile !== this.state.profile && !this._holdActive) {
+          updates.profile = newProfile;
+          if (this.state.profileTemps[newProfile]) {
+            updates.targetTemp = this.state.profileTemps[newProfile];
+          }
+        } else {
+          updates.profile = newProfile;
+        }
+      }
+
+      // Detect heating transitions for stealth handling (works for device-triggered fire too)
+      const justStarted = !this.prevHeating && isHeating;
+      const justFinished = this.prevHeating && !isHeating;
+      this.prevHeating = isHeating;
+
+      this.updateState(updates);
+
+      if (this.stealthMode) {
+        if (justStarted) {
+          // Device or app started heating — turn LED on so user can see it's working
+          this.setBrightness(100).catch(console.error);
+        } else if (justFinished) {
+          // Heating ended — restore stealth idle (LED off)
+          this.setBrightness(0).catch(console.error);
+        }
+      }
+
+      // Auto-refresh stats 2s after heating ends (not during hold)
+      if (justFinished && !this._holdActive) {
+        if (this.statsRefreshTimer) clearTimeout(this.statsRefreshTimer);
+        this.statsRefreshTimer = window.setTimeout(() => {
+          this.statsRefreshTimer = null;
+          this.requestStatsRefresh();
+        }, 2000);
+      } else if (justStarted && this.statsRefreshTimer) {
+        // New session started before refresh fired — cancel it
+        clearTimeout(this.statsRefreshTimer);
+        this.statsRefreshTimer = null;
+      }
+
+      // If hold was active and heating just ended (Stop, auto-shutoff, device button, etc.)
+      // restore the pre-hold mode and target temp regardless of how the session ended.
+      // Guard: ignore for 3s after hold entry — the entry sequence does its own stop/restart
+      // and we don't want those notifications triggering a premature cleanup.
+      const holdProtected = this.holdEnteredAt > 0 && (Date.now() - this.holdEnteredAt) < 3000;
+      if (justFinished && this._holdActive && !holdProtected) {
+        const prevMode = this.preHoldMode;
+        const prevTemp = this.preHoldTemp;
+        this.holdEnteredAt = 0;
+        this._holdActive = false;
+        this.updateState({ holdActive: false, heatMode: prevMode, targetTemp: prevTemp });
+        // Re-send mode packet so device registers the restored mode
+        this.writeModePacket(prevMode).catch(console.error);
+        // Re-send temp packet so device registers the restored target
+        this.writeTempPacket(prevTemp, this.state.profile || 1).catch(console.error);
+      }
+    } else if (cmd === 0xa7 && data.length >= 6) {
+      // Hold time notification — [0xa7, len, profile, 0x00, seconds, 0xa7]
+      // Device sends a7 for ALL 5 profiles on connect; store each one.
+      const a7Profile = data[2];
+      const holdTime = data[4];
+      if (a7Profile >= 1 && a7Profile <= 5 && holdTime >= 1 && holdTime <= 90) {
+        const profileHoldTimes = { ...this.state.profileHoldTimes, [a7Profile]: holdTime };
+        const updates: Partial<DeviceState> = { profileHoldTimes };
+        if (a7Profile === this.state.profile) updates.holdTime = holdTime;
+        this.updateState(updates);
+      }
+    } else if (cmd === 0xa2 && data.length >= 8) {
+      // Statistics packet — [0xa2, len, ...payload..., 0xa2]
+      // Sub-types differentiated by total length:
+      const totalLen = data.length;
+      if (totalLen === 19 && data[data.length - 1] === 0xa2) {
+        // Main stats: favTemp, totalCycles, mostInDay, chargeCycles, favProfile, favHold
+        const favTemp = (data[2] << 8) | data[3];
+        const totalCycles = (data[6] << 8) | data[7];
+        const mostInDay = (data[8] << 8) | data[9];
+        const chargeCycles = (data[10] << 8) | data[11];
+        const favProfile = data[12];
+        const favHold = data[17];
+        if (favTemp >= 200 && favTemp <= 700 && totalCycles > 0) {
+          this.updateState({
+            stats: {
+              favoriteTempF: favTemp,
+              totalHeatingCycles: totalCycles,
+              mostCyclesInADay: mostInDay,
+              totalChargeCycles: chargeCycles,
+              favoriteHeatingProfile: favProfile,
+              favoriteHoldTime: favHold,
+              totalTimeSeconds: this.state.stats?.totalTimeSeconds ?? 0,
+            },
+          });
+        }
+      } else if (totalLen === 11 && data[data.length - 1] === 0xa2) {
+        // Total time packet: [2-5] = uint32 seconds
+        const totalSecs = (data[2] << 24) | (data[3] << 16) | (data[4] << 8) | data[5];
+        if (totalSecs > 0) {
+          this.updateState({
+            stats: {
+              ...(this.state.stats ?? {
+                favoriteTempF: 0, totalHeatingCycles: 0, mostCyclesInADay: 0,
+                totalChargeCycles: 0, favoriteHeatingProfile: 0, favoriteHoldTime: 0,
+              }),
+              totalTimeSeconds: totalSecs,
+            },
+          });
+        }
+      }
+    } else if (cmd === 0xa3 && data.length >= 5) {
+      const profile = data[2];
+      const temp = (data[3] << 8) | data[4];
+      const profileTemps = { ...this.state.profileTemps, [profile]: temp };
+      const updates: Partial<DeviceState> = { profileTemps, a3ReceivedCount: this.state.a3ReceivedCount + 1 };
+
+      // Only update active targetTemp from device if we're NOT in hold.
+      // During hold, targetTemp is owned by the hold and must not be overwritten.
+      if (profile === this.state.profile && !this._holdActive) {
+        updates.targetTemp = temp;
+      }
+
+      try { localStorage.setItem(PROFILE_TEMPS_KEY, JSON.stringify(profileTemps)); } catch (_) {}
+      this.updateState(updates);
+    } else if (cmd === 0xa5 && data.length >= 4) {
+      // 2-second cooldown: device echoes old mode immediately after a b5 write before applying new one
+      const modeCooldown = (Date.now() - this.modeChangedAt) < 2000;
+      if (modeCooldown) return;
+      // data[2] IS the profile — a5 fires for all 5 profiles on connect burst, NOT just active one.
+      const profile = data[2];
+      const mode = data[3];
+      if (profile < 1 || profile > 5) return;
+      const profileModes = { ...this.state.profileModes, [profile]: mode };
+      try { localStorage.setItem(PROFILE_MODES_KEY, JSON.stringify(profileModes)); } catch (_) {}
+      const modeUpdate: Partial<DeviceState> = { profileModes };
+      // Only update displayed heatMode if this packet is for the active profile
+      if (profile === this.state.profile && !this._holdActive) modeUpdate.heatMode = mode;
+      this.updateState(modeUpdate);
+    } else if (cmd === 0xaa && data.length >= 19) {
+      // Custom curve pts 1-3 echo: [0xAA, len, profile, f1_hi, f1_lo, 0x00, c1, t1, f2..., 0xAA]
+      const profile = data[2];
+      const parse = (off: number): DeviceCurvePoint | null => {
+        const tempF = (data[off] << 8) | data[off + 1];
+        const timeSecs = data[off + 4];
+        return (tempF >= 250 && tempF <= 650 && timeSecs <= 90) ? { tempF, timeSecs } : null;
+      };
+      const pts123: DeviceCurvePoint[] = [];
+      const p1 = parse(3);  if (p1) pts123.push(p1);
+      const p2 = parse(8);  if (p2) pts123.push(p2);
+      const p3 = parse(13); if (p3) pts123.push(p3);
+      // Replace pts 1-3 with echoed values, keep existing pts 4+
+      const existing = this.state.profileCustomCurves[profile] || [];
+      const combined = [...pts123, ...existing.slice(3)];
+      const profileCurves = { ...this.state.profileCustomCurves, [profile]: combined };
+      const updates: Partial<DeviceState> = { profileCustomCurves: profileCurves };
+      if (profile === this.state.profile) updates.customCurve = combined;
+      this.updateState(updates);
+    } else if (cmd === 0xab && data.length >= 19) {
+      // Custom curve pts 4-6 echo: same layout as AA but for slots 4-6
+      const profile = data[2];
+      const parse = (off: number): DeviceCurvePoint | null => {
+        const tempF = (data[off] << 8) | data[off + 1];
+        const timeSecs = data[off + 4];
+        return (tempF >= 250 && tempF <= 650 && timeSecs <= 90) ? { tempF, timeSecs } : null;
+      };
+      const pts456: DeviceCurvePoint[] = [];
+      const p4 = parse(3);  if (p4) pts456.push(p4);
+      const p5 = parse(8);  if (p5) pts456.push(p5);
+      const p6 = parse(13); if (p6) pts456.push(p6);
+      // Keep existing pts 1-3, append echoed pts 4-6
+      const existing = this.state.profileCustomCurves[profile] || [];
+      const combined = [...existing.slice(0, 3), ...pts456];
+      const profileCurves = { ...this.state.profileCustomCurves, [profile]: combined };
+      const updates: Partial<DeviceState> = { profileCustomCurves: profileCurves };
+      if (profile === this.state.profile) updates.customCurve = combined;
+      this.updateState(updates);
+    }
+    } catch (e) { console.error("BLE notification handler crashed:", e); }
+  }
+
+  private buildB9(heat: boolean, extendCount: number): number[] {
+    // Per MD: only echo captured device settings once we've seen at least one a9 packet.
+    // Before that, use safe defaults so we don't clobber stealth mode or custom light settings.
+    const lightMode   = this.settingsReceived ? this.state.lightMode   : 0x1a;
+    const brightness  = this.settingsReceived ? this.state.brightness  : 50;
+    const haptic      = this.settingsReceived ? this.state.haptic      : true;
+    const autoShutOff = this.settingsReceived ? this.state.autoShutOff : 15;
+    // Clamp extend count 0-9 (matches official app behavior)
+    const ec = Math.max(0, Math.min(9, extendCount || 0));
+    return [
+      0xb9, 0x14, 0x00,
+      this.state.profile || 1,
+      0x00, 0x01,
+      lightMode,
+      0x01,
+      autoShutOff,
+      0x0f,
+      heat ? 0xaa : 0x00,
+      haptic ? 0xaa : 0x00,
+      ec,
+      brightness,
+      0x00, 0x00, 0x00, 0x00, 0x00,
+      0xb9,
+    ];
+  }
+
+  /** Send B1 time sync to trigger a fresh stats (a2) + status burst from device */
+  private requestStatsRefresh(): void {
+    if (!this.writeChar) return;
+    const now = new Date();
+    this.write([
+      0xb1, 0x09,
+      (now.getFullYear() >> 8) & 0xff, now.getFullYear() & 0xff,
+      now.getMonth() + 1, now.getDate(),
+      now.getHours(), now.getMinutes(),
+      0xb1,
+    ]).catch(() => {});
+  }
+
+  private writeModePacket(mode: number): Promise<boolean> {
+    // Per MD: b5 byte 2 is Fixed 0x01 (not profile)
+    this.modeChangedAt = Date.now();
+    return this.write([0xb5, 0x05, 0x01, mode, 0xb5]);
+  }
+
+  private writeTempPacket(tempF: number, profile?: number): Promise<boolean> {
+    const p = profile ?? this.state.profile ?? 1;
+    const clamped = Math.max(250, Math.min(650, tempF));
+    const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
+    return this.write([
+      0xb3, 0x08, p,
+      (clamped >> 8) & 0xff, clamped & 0xff,
+      (sync >> 8) & 0xff, sync & 0xff,
+      0xb3,
+    ]);
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  private async write(data: number[]): Promise<boolean> {
+    if (!this.writeChar) return false;
+
+    this.writeQueue = this.writeQueue.then(async () => {
+      try {
+        await this.writeChar!.writeValue(new Uint8Array(data));
+        return true;
+      } catch (error) {
+        console.error("Write failed:", error);
+        return false;
+      }
+    });
+
+    return this.writeQueue;
+  }
+
+  private async syncTime(): Promise<void> {
+    const now = new Date();
+    await this.write([
+      0xb1, 0x09,
+      (now.getFullYear() >> 8) & 0xff,
+      now.getFullYear() & 0xff,
+      now.getMonth() + 1,
+      now.getDate(),
+      now.getHours(),
+      now.getMinutes(),
+      0xb1,
+    ]);
+  }
+
+  async setTemperature(temp: number): Promise<boolean> {
+    const clamped = Math.max(250, Math.min(650, temp));
+    this.updateState({ targetTemp: clamped });
+    return this.writeTempPacket(clamped);
+  }
+
+  async setProfile(profile: number): Promise<boolean> {
+    const updates: Partial<DeviceState> = { profile };
+    // Immediately restore stored target temp for this profile
+    if (this.state.profileTemps[profile]) {
+      updates.targetTemp = this.state.profileTemps[profile];
+    }
+    // Update UI with stored mode — do NOT send b5 (device already tracks mode per profile)
+    const storedMode = this.state.profileModes[profile];
+    if (storedMode) updates.heatMode = storedMode;
+    // Stamp cooldown so a9 echoes reporting the old profile don't stomp our optimistic update
+    this.profileChangedAt = Date.now();
+    this.updateState(updates);
+    const pkt = this.buildB9(this.state.heating, this.state.sessionExtend);
+    pkt[3] = profile;
+    return this.write(pkt);
+  }
+
+  async setHeatMode(mode: number): Promise<boolean> {
+    const profile = this.state.profile || 1;
+    // Optimistic update — highlight the selected mode immediately without waiting for a5/a9 echo
+    const profileModes = { ...this.state.profileModes, [profile]: mode };
+    this.updateState({ heatMode: mode, profileModes });
+    try { localStorage.setItem(PROFILE_MODES_KEY, JSON.stringify(profileModes)); } catch (_) {}
+    // Stamp cooldown so a5 and a9 echoes don't overwrite our optimistic update for 2s
+    this.modeChangedAt = Date.now();
+    return this.write([0xb5, 0x05, profile, mode, 0xb5]);
+  }
+
+  async setProfileMode(profile: number, mode: number): Promise<boolean> {
+    const profileModes = { ...this.state.profileModes, [profile]: mode };
+    this.updateState({ profileModes });
+    if (profile === this.state.profile) {
+      this.updateState({ heatMode: mode });
+    }
+    this.modeChangedAt = Date.now();
+    return this.write([0xb5, 0x05, profile, mode, 0xb5]);
+  }
+
+  async setCustomCurve(points: DeviceCurvePoint[]): Promise<boolean> {
+    const profile = this.state.profile || 1;
+    const active = points.filter(p => p.tempF >= 250).slice(0, 6);
+    const profileCustomCurves = { ...this.state.profileCustomCurves, [profile]: active };
+    this.updateState({ heatMode: 0xf1, customCurve: active, profileCustomCurves });
+    try { localStorage.setItem('switch2_profile_custom_curves', JSON.stringify(profileCustomCurves)); } catch (_) {}
+
+    const mkPt = (pt: DeviceCurvePoint): number[] => {
+      const f = Math.max(250, Math.min(650, pt.tempF));
+      const t = Math.max(0, Math.min(90, pt.timeSecs));
+      const c = Math.round((f - 32) * 5 / 9);
+      return [(f >> 8) & 0xff, f & 0xff, 0x00, c, t];
+    };
+    const zero = [0, 0, 0, 0, 0];
+    const get = (i: number): number[] => i < active.length ? mkPt(active[i]) : zero;
+
+    // Step 1: set mode to Custom
+    await this.write([0xb5, 0x05, profile, 0xf1, 0xb5]);
+    await this.delay(100);
+    // Step 2: BA — curve points 1-3
+    await this.write([0xba, 0x13, profile, ...get(0), ...get(1), ...get(2), 0xba]);
+    await this.delay(100);
+    // Step 3: BB — curve points 4-6
+    return this.write([0xbb, 0x13, profile, ...get(3), ...get(4), ...get(5), 0xbb]);
+  }
+
+  async setProfileCustomCurve(profile: number, points: DeviceCurvePoint[]): Promise<boolean> {
+    const active = points.filter(p => p.tempF >= 250).slice(0, 6);
+    const profileCustomCurves = { ...this.state.profileCustomCurves, [profile]: active };
+    const updates: Partial<DeviceState> = { profileCustomCurves };
+    if (profile === this.state.profile) {
+      updates.heatMode = 0xf1;
+      updates.customCurve = active;
+    }
+    this.updateState(updates);
+    try { localStorage.setItem('switch2_profile_custom_curves', JSON.stringify(profileCustomCurves)); } catch (_) {}
+
+    const mkPt = (pt: DeviceCurvePoint): number[] => {
+      const f = Math.max(250, Math.min(650, pt.tempF));
+      const t = Math.max(0, Math.min(90, pt.timeSecs));
+      const c = Math.round((f - 32) * 5 / 9);
+      return [(f >> 8) & 0xff, f & 0xff, 0x00, c, t];
+    };
+    const zero = [0, 0, 0, 0, 0];
+    const get = (i: number): number[] => i < active.length ? mkPt(active[i]) : zero;
+
+    await this.write([0xb5, 0x05, profile, 0xf1, 0xb5]);
+    await this.delay(100);
+    await this.write([0xba, 0x13, profile, ...get(0), ...get(1), ...get(2), 0xba]);
+    await this.delay(100);
+    return this.write([0xbb, 0x13, profile, ...get(3), ...get(4), ...get(5), 0xbb]);
+  }
+
+  async startHeat(): Promise<boolean> {
+    this._lastStartAt = Date.now();
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    return this.write(this.buildB9(true, 0));
+  }
+
+  async stopHeat(): Promise<boolean> {
+    this._lastStopAt = Date.now();
+    this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
+    return this.write(this.buildB9(false, 0));
+  }
+
+  async addTime(): Promise<boolean> {
+    if (this.state.sessionMaxReached || this.state.sessionExtend >= this.state.maxExtensions) return false;
+    this._lastAddTimeAt = Date.now();
+    const currentExtend = this.state.sessionExtend || 0;
+    const newExtend = Math.min(currentExtend + 1, this.state.maxExtensions);
+    this.updateState({
+      countdown: Math.min(90, this.state.countdown + 10),
+      sessionExtend: newExtend,
+    });
+    return this.write(this.buildB9(true, newExtend));
+  }
+
+  async fire(): Promise<boolean> {
+    return this.write(this.buildB9(!this.state.heating, this.state.sessionExtend));
+  }
+
+  // Stealth fire: temporarily use brightness=100 for the fire packet,
+  // without updating the displayed brightness state
+  async stealthFire(): Promise<boolean> {
+    const savedBrightness = this.state.brightness;
+    this._lastStartAt = Date.now();
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    this.state = { ...this.state, brightness: 100 };
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    const result = await this.write(this.buildB9(true, 0));
+    this.state = { ...this.state, brightness: savedBrightness };
+    return result;
+  }
+
+  // Enable/disable stealth mode — suppresses brightness updates from a9 notifications
+  setStealthMode(enabled: boolean): void {
+    this.stealthMode = enabled;
+    if (!enabled) {
+      // When disabling stealth, make sure state reflects current brightness (0 or stealthPrev)
+      // App.tsx will call setBrightness(prev) to actually send the packet
+    }
+  }
+
+  // Hold: stop heat → switch to Steady → lock to current temp → restart heat
+  // Resume: stop heat → restore mode → restore target temp → restart heat
+  // Exactly mirrors C++ /hold endpoint
+  async toggleHold(): Promise<void> {
+    if (!this.state.heating) return;
+    const profile = this.state.profile || 1;
+
+    if (!this.state.holdActive) {
+      // ENTERING hold
+      this.preHoldMode = this.state.heatMode;
+      this.preHoldTemp = this.state.targetTemp;
+      const lockTemp = this.state.temperature; // Lock to current ACTUAL temp (not target)
+
+      this.holdEnteredAt = Date.now(); // stamp before ANY await so the guard is active immediately
+      this._holdActive = true;
+      this.updateState({ holdActive: true, heatMode: 0xa1, targetTemp: lockTemp });
+
+      await this.write(this.buildB9(false, 0));               // stop heat
+      await this.delay(500);
+      await this.writeModePacket(0xa1);                      // switch to Steady
+      await this.delay(200);
+      await this.writeTempPacket(lockTemp, profile);         // set to current actual temp
+      await this.delay(200);
+      await this.write(this.buildB9(true, 0));                // restart heat
+    } else {
+      this.holdEnteredAt = 0; // clear protection when exiting hold
+      this._holdActive = false;
+      // EXITING hold — stop session, restore mode + temp, do NOT restart heat
+      const prevMode = this.preHoldMode;
+      const prevTemp = this.preHoldTemp;
+
+      this.updateState({ holdActive: false, heatMode: prevMode, targetTemp: prevTemp });
+
+      await this.write(this.buildB9(false, 0));               // stop heat
+      await this.delay(500);
+      await this.writeModePacket(prevMode);                  // restore mode
+      await this.delay(200);
+      await this.writeTempPacket(prevTemp, profile);         // restore target temp
+    }
+  }
+
+  async setHaptic(enabled: boolean): Promise<boolean> {
+    this.updateState({ haptic: enabled });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async setBrightness(val: number): Promise<boolean> {
+    this.updateState({ brightness: val });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async setLightMode(val: number): Promise<boolean> {
+    this.updateState({ lightMode: val });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async setAutoShutOff(mins: number): Promise<boolean> {
+    this.updateState({ autoShutOff: mins });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async startClean(): Promise<boolean> {
+    return this.write([0xc6, 0x04, 0xaa, 0xc6]);
+  }
+
+  async stopClean(): Promise<boolean> {
+    return this.write([0xc6, 0x04, 0x00, 0xc6]);
+  }
+
+  async setProfileTemperature(profile: number, temp: number): Promise<boolean> {
+    if (profile < 1 || profile > 5) {
+      console.error("Profile must be 1-5");
+      return false;
+    }
+
+    const clamped = Math.max(250, Math.min(600, temp));
+
+    // Update local state immediately so UI reflects the change without waiting for A3 echo
+    const profileTemps = { ...this.state.profileTemps, [profile]: clamped };
+    const updates: Partial<DeviceState> = { profileTemps };
+    if (profile === this.state.profile && !this._holdActive) updates.targetTemp = clamped;
+    this.updateState(updates);
+    try { localStorage.setItem(PROFILE_TEMPS_KEY, JSON.stringify(profileTemps)); } catch (_) {}
+
+    const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
+
+    // b3 08 [profile:1-5] [temp_hi] [temp_lo] [sync_hi] [sync_lo] b3
+    return this.write([
+      0xb3,
+      0x08,
+      profile,
+      (clamped >> 8) & 0xff,
+      clamped & 0xff,
+      (sync >> 8) & 0xff,
+      sync & 0xff,
+      0xb3,
+    ]);
+  }
+
+  async setHoldTime(seconds: number, profile?: number): Promise<boolean> {
+    const clamped = Math.max(0, Math.min(90, seconds));
+    const p = profile ?? this.state.profile ?? 1;
+    // Update local state immediately so UI reflects the change without waiting for device echo
+    const profileHoldTimes = { ...this.state.profileHoldTimes, [p]: clamped };
+    const updates: Partial<DeviceState> = { profileHoldTimes };
+    if (p === this.state.profile) updates.holdTime = clamped;
+    this.updateState(updates);
+    try { localStorage.setItem(PROFILE_HOLD_TIMES_KEY, JSON.stringify(profileHoldTimes)); } catch (_) {}
+    // b7 06 [profile] [high] [low] b7  — matches official app packet
+    return this.write([0xb7, 0x06, p, (clamped >> 8) & 0xff, clamped & 0xff, 0xb7]);
+  }
+
+  getState(): DeviceState {
+    return this.state;
+  }
+}
+
+export const bluetoothService = new BluetoothService();

@@ -1,0 +1,881 @@
+import {
+  BleClient,
+  numberToUUID,
+  numbersToDataView,
+} from "@capacitor-community/bluetooth-le";
+import type { DeviceCurvePoint, DeviceStats } from "./bluetooth";
+
+// UUIDs (128-bit format required by Capacitor BLE)
+const SERVICE_UUID = numberToUUID(0xfee7);
+const WRITE_CHAR = numberToUUID(0xfec1);
+const NOTIFY_CHAR = numberToUUID(0xfec2);
+
+// Switch Go
+const SWITCHGO_ADVERTISED_UUID = "000055e4-0000-1000-8000-00805f9b34fb";
+const SWITCHGO_SERVICE_UUID = "55535343-fe7d-4ae5-8fa9-9fafd205e455";
+const SWITCHGO_WRITE_CHAR = "5833ff02-9b8b-5191-6142-22a4536ef123";
+const SWITCHGO_NOTIFY_CHAR = "5833ff03-9b8b-5191-6142-22a4536ef123";
+
+const PROFILE_MODES_KEY = "switch2_profile_modes";
+const PROFILE_TEMPS_KEY = "switch2_profile_temps";
+const PROFILE_HOLD_TIMES_KEY = "switch2_profile_hold_times";
+
+export const HEAT_MODE_NAMES: Record<number, string> = {
+  0xa1: "Steady",
+  0xb1: "Ascent",
+  0xc1: "Descent",
+  0xd1: "Valley",
+  0xe1: "Hill",
+  0xf1: "Custom",
+};
+
+export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string }[] = [
+  { value: 0x00, name: 'Stealth', category: 'stealth' },
+  { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
+  { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
+  { value: 0x04, name: 'Cyan', category: 'solid', color: '#06b6d4' },
+  { value: 0x05, name: 'Green', category: 'solid', color: '#22c55e' },
+  { value: 0x06, name: 'Yellow', category: 'solid', color: '#eab308' },
+  { value: 0x07, name: 'Orange', category: 'solid', color: '#f97316' },
+  { value: 0x08, name: 'Red', category: 'solid', color: '#ef4444' },
+  { value: 0x09, name: 'Pink', category: 'solid', color: '#ec4899' },
+  { value: 0x0a, name: 'Cali Sunset', category: 'theme' },
+  { value: 0x0b, name: 'Purple Haze', category: 'theme' },
+  { value: 0x0c, name: 'Northern Lights', category: 'theme' },
+  { value: 0x0d, name: 'Vegas Nights', category: 'theme' },
+  { value: 0x0e, name: 'Blue Dream', category: 'theme' },
+  { value: 0x0f, name: 'Strawberry Cough', category: 'theme' },
+  { value: 0x10, name: 'Florida Groves', category: 'theme' },
+  { value: 0x11, name: 'Lime Light', category: 'theme' },
+  { value: 0x18, name: 'Blue Cheese', category: 'theme' },
+  { value: 0x19, name: 'Golden Goat', category: 'theme' },
+  { value: 0x1a, name: 'Grape Ape', category: 'theme' },
+  { value: 0x1b, name: 'Miami Vice', category: 'theme' },
+  { value: 0x1c, name: 'Purple Urkle', category: 'theme' },
+];
+
+export const HEAT_MODES = [0xa1, 0xb1, 0xc1, 0xd1, 0xe1, 0xf1] as const;
+
+export interface DeviceState {
+  connected: boolean;
+  deviceType: 'switch2' | 'switchgo' | null;
+  temperature: number;
+  targetTemp: number;
+  heating: boolean;
+  countdown: number;
+  battery: number;
+  profile: number;
+  heatMode: number;
+  profileTemps: Record<number, number>;
+  profileModes: Record<number, number>;
+  holdActive: boolean;
+  haptic: boolean;
+  brightness: number;
+  autoShutOff: number;
+  charging: boolean;
+  lightMode: number;
+  holdTime: number;
+  profileHoldTimes: Record<number, number>;
+  customCurve: DeviceCurvePoint[];
+  profileCustomCurves: Record<number, DeviceCurvePoint[]>;
+  a3ReceivedCount: number;
+  a9ReceivedCount: number;
+  stats: DeviceStats | null;
+  sessionExtend: number;
+  sessionMaxReached: boolean;
+  maxExtensions: number;
+}
+
+export const initialState: DeviceState = {
+  connected: false,
+  deviceType: null,
+  temperature: 0,
+  targetTemp: 0,
+  heating: false,
+  countdown: 0,
+  battery: 0,
+  profile: 0,
+  heatMode: 0,
+  profileTemps: {},
+  profileModes: {},
+  holdActive: false,
+  haptic: true,
+  brightness: 100,
+  autoShutOff: 15,
+  charging: false,
+  lightMode: 0x1a,
+  holdTime: 0,
+  profileHoldTimes: {},
+  customCurve: [],
+  profileCustomCurves: {},
+  a3ReceivedCount: 0,
+  a9ReceivedCount: 0,
+  stats: null,
+  sessionExtend: 0,
+  sessionMaxReached: false,
+  maxExtensions: 0,
+};
+
+type StateCallback = (state: Partial<DeviceState>) => void;
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+class CapacitorBluetoothService {
+  private deviceId: string | null = null;
+  private deviceType: 'switch2' | 'switchgo' | null = null;
+  private _userDisconnected = false;
+  private state: DeviceState = { ...initialState };
+  private writeQueue: Promise<boolean> = Promise.resolve(true);
+  private stateCallback: StateCallback | null = null;
+
+  // Service/char UUIDs for the connected device
+  private svcUuid = SERVICE_UUID;
+  private writeUuid = WRITE_CHAR;
+  private notifyUuid = NOTIFY_CHAR;
+
+  // Command timestamps — guard a9 handler against overwriting optimistic state
+  private _lastStartAt = 0;
+  private _lastStopAt = 0;
+  private _lastAddTimeAt = 0;
+  private readonly CMD_COOLDOWN = 500;
+
+  // Stealth mode
+  private stealthMode = false;
+  private prevHeating = false;
+
+  // Settings received flag — suppress clobber before first a9
+  private settingsReceived = false;
+
+  // Mode/profile change cooldowns
+  private modeChangedAt = 0;
+  private profileChangedAt = 0;
+
+  // Hold state
+  private preHoldMode = 0xc1;
+  private preHoldTemp = 480;
+  private _holdActive = false;
+  private holdEnteredAt = 0;
+
+  // Stats refresh
+  private statsRefreshTimer: number | null = null;
+
+  constructor() {
+    this.loadProfileData();
+  }
+
+  isSupported(): boolean {
+    return true;
+  }
+
+  hasPermissionsBackend(): boolean {
+    return true;
+  }
+
+  setStateCallback(callback: StateCallback) {
+    this.stateCallback = callback;
+  }
+
+  private updateState(partial: Partial<DeviceState>) {
+    this.state = { ...this.state, ...partial };
+    this.stateCallback?.(partial);
+  }
+
+  private loadProfileData() {
+    try {
+      const modes = localStorage.getItem(PROFILE_MODES_KEY);
+      if (modes) this.state.profileModes = JSON.parse(modes);
+      const curves = localStorage.getItem('switch2_profile_custom_curves');
+      if (curves) {
+        const parsed: Record<number, DeviceCurvePoint[]> = JSON.parse(curves);
+        for (const k of Object.keys(parsed)) {
+          parsed[+k] = parsed[+k].filter(p => p.tempF >= 250);
+        }
+        this.state.profileCustomCurves = parsed;
+      }
+      const temps = localStorage.getItem(PROFILE_TEMPS_KEY);
+      if (temps) this.state.profileTemps = JSON.parse(temps);
+      const holds = localStorage.getItem(PROFILE_HOLD_TIMES_KEY);
+      if (holds) this.state.profileHoldTimes = JSON.parse(holds);
+    } catch (e) {
+      console.error("Failed to load profile data:", e);
+    }
+  }
+
+  startBackgroundScan(): void {
+    // Capacitor: periodic retry with stored deviceId is handled in tryAutoConnect
+    // No persistent scan needed — connection by stored address is sufficient
+  }
+
+  stopBackgroundScan(): void {
+    // no-op
+  }
+
+  async tryAutoConnect(): Promise<boolean> {
+    const storedId = localStorage.getItem('switch2_device_id');
+    const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
+    if (!storedId) return false;
+
+    try {
+      await BleClient.initialize();
+      this.setDeviceUuids(storedType || 'switch2');
+
+      // On Android, connect directly by MAC address.
+      // On iOS, this will fail if the peripheral isn't cached anymore.
+      await BleClient.connect(storedId, () => this.handleDisconnect(), { timeout: 5000 });
+      this.deviceId = storedId;
+      this.deviceType = storedType || 'switch2';
+      await this.setupNotifications();
+      this._userDisconnected = false;
+      this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      await this.syncTime();
+      return true;
+    } catch {
+      // Try iOS retrieve + reconnect
+      try {
+        const devices = await BleClient.getDevices([storedId]);
+        if (devices.length === 0) return false;
+        await BleClient.connect(storedId, () => this.handleDisconnect(), { timeout: 5000 });
+        this.deviceId = storedId;
+        this.deviceType = storedType || 'switch2';
+        await this.setupNotifications();
+        this._userDisconnected = false;
+        this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+        await this.syncTime();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  private setDeviceUuids(type: 'switch2' | 'switchgo') {
+    if (type === 'switchgo') {
+      this.svcUuid = SWITCHGO_SERVICE_UUID;
+      this.writeUuid = SWITCHGO_WRITE_CHAR;
+      this.notifyUuid = SWITCHGO_NOTIFY_CHAR;
+    } else {
+      this.svcUuid = SERVICE_UUID;
+      this.writeUuid = WRITE_CHAR;
+      this.notifyUuid = NOTIFY_CHAR;
+    }
+  }
+
+  async connect(deviceType: 'switch2' | 'switchgo'): Promise<boolean> {
+    try {
+      await BleClient.initialize();
+      this.setDeviceUuids(deviceType);
+
+      const targetUUID = deviceType === 'switchgo'
+        ? SWITCHGO_ADVERTISED_UUID
+        : SERVICE_UUID;
+
+      const device = await BleClient.requestDevice({
+        services: [targetUUID],
+        optionalServices: [SWITCHGO_ADVERTISED_UUID, SWITCHGO_SERVICE_UUID, SERVICE_UUID],
+      });
+
+      this.deviceId = device.deviceId;
+      this.deviceType = deviceType;
+
+      await BleClient.connect(this.deviceId, () => this.handleDisconnect());
+      await this.setupNotifications();
+      this._userDisconnected = false;
+      this.updateState({ connected: true, deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      await this.syncTime();
+
+      try { localStorage.setItem('switch2_device_id', this.deviceId); } catch (_) {}
+      try { localStorage.setItem('switch2_device_type', deviceType); } catch (_) {}
+
+      return true;
+    } catch (e) {
+      console.error("Capacitor connect failed:", e);
+      return false;
+    }
+  }
+
+  private handleDisconnect() {
+    if (this._userDisconnected) return;
+    this.deviceId = null;
+    this.deviceType = null;
+    this.settingsReceived = false;
+    this.updateState({ connected: false, heating: false, deviceType: null });
+  }
+
+  private async setupNotifications() {
+    await BleClient.startNotifications(
+      this.deviceId!,
+      this.svcUuid,
+      this.notifyUuid,
+      (value: DataView) => {
+        const data = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        this.handleNotificationData(data);
+      },
+    );
+  }
+
+  async disconnect(): Promise<void> {
+    this._userDisconnected = true;
+    if (this.deviceId) {
+      try { await BleClient.stopNotifications(this.deviceId, this.svcUuid, this.notifyUuid); } catch { /* ignore */ }
+      try { await BleClient.disconnect(this.deviceId); } catch { /* ignore */ }
+    }
+    this.deviceId = null;
+    this.deviceType = null;
+    this.settingsReceived = false;
+    this.updateState({ connected: false, heating: false, deviceType: null });
+  }
+
+  private handleNotificationData(data: Uint8Array) {
+    if (data.length < 2) return;
+    const cmd = data[0];
+
+    if (cmd === 0xa9 && data.length >= 17) {
+      this.settingsReceived = true;
+      const a9ReceivedCount = this.state.a9ReceivedCount + 1;
+      const newProfile = data[3];
+      const lightMode = data[6];
+      const isHeating = data[7] === 0xaa;
+      const autoShutOff = data[8];
+      const a9Mode = data.length >= 10 ? data[9] : 0;
+      const temperature = (data[10] << 8) | data[11];
+      const countdown = data[13];
+      const haptic = data[14] === 0xaa;
+      const sessionExtend = data.length >= 16 ? data[15] : this.state.sessionExtend;
+      const battery = data[16];
+      const charging = data.length >= 18 ? data[17] === 0xaa : false;
+      const brightness = (!this.stealthMode && data.length >= 19)
+        ? data[18]
+        : this.state.brightness;
+
+      // Guard: stale a9 echoes
+      const now = Date.now();
+      const recentStart = (now - this._lastStartAt) < this.CMD_COOLDOWN;
+      const recentStop = (now - this._lastStopAt) < this.CMD_COOLDOWN;
+      const recentAdd = (now - this._lastAddTimeAt) < this.CMD_COOLDOWN;
+      const effectiveHeating =
+        (!isHeating && recentStart) ? true :
+        (!isHeating && recentAdd) ? true :
+        (isHeating && recentStop) ? false :
+        isHeating;
+
+      const updates: Partial<DeviceState> = {
+        lightMode,
+        heating: effectiveHeating,
+        autoShutOff,
+        temperature,
+        countdown,
+        haptic,
+        battery,
+        charging,
+        brightness,
+        sessionExtend,
+        connected: true,
+        a9ReceivedCount,
+      };
+
+      if (recentAdd) {
+        delete updates.countdown;
+        delete updates.sessionExtend;
+      }
+
+      if (!recentAdd && countdown >= 90 && !this.state.sessionMaxReached) {
+        updates.sessionMaxReached = true;
+      }
+
+      // Mode/profile handling (same as bluetooth.ts)
+      const modeCooldown = (Date.now() - this.modeChangedAt) < 2000;
+      const profileCooldown = (Date.now() - this.profileChangedAt) < 2000;
+      const validModes = [0xa1, 0xb1, 0xc1, 0xd1, 0xe1, 0xf1];
+
+      if (!profileCooldown || newProfile === this.state.profile) {
+        if (!modeCooldown && newProfile >= 1 && newProfile <= 5 && validModes.includes(a9Mode)) {
+          const profileModes = { ...this.state.profileModes, [newProfile]: a9Mode };
+          updates.profileModes = profileModes;
+          try { localStorage.setItem(PROFILE_MODES_KEY, JSON.stringify(profileModes)); } catch (_) {}
+          if (!this._holdActive && newProfile === this.state.profile) updates.heatMode = a9Mode;
+        } else if (!modeCooldown && !this._holdActive && newProfile === this.state.profile) {
+          const storedMode = this.state.profileModes[newProfile];
+          if (storedMode) updates.heatMode = storedMode;
+        }
+
+        if (newProfile !== this.state.profile && !this._holdActive) {
+          updates.profile = newProfile;
+          if (this.state.profileTemps[newProfile]) {
+            updates.targetTemp = this.state.profileTemps[newProfile];
+          }
+        } else {
+          updates.profile = newProfile;
+        }
+      }
+
+      // Stealth detection
+      const justStarted = !this.prevHeating && isHeating;
+      const justFinished = this.prevHeating && !isHeating;
+      this.prevHeating = isHeating;
+
+      this.updateState(updates);
+
+      if (this.stealthMode) {
+        if (justStarted) {
+          this.setBrightness(100).catch(console.error);
+        } else if (justFinished) {
+          this.setBrightness(0).catch(console.error);
+        }
+      }
+
+      // Stats refresh after heating ends
+      if (justFinished && !this._holdActive) {
+        if (this.statsRefreshTimer) clearTimeout(this.statsRefreshTimer);
+        this.statsRefreshTimer = window.setTimeout(() => {
+          this.statsRefreshTimer = null;
+          this.requestStatsRefresh();
+        }, 2000);
+      } else if (justStarted && this.statsRefreshTimer) {
+        clearTimeout(this.statsRefreshTimer);
+        this.statsRefreshTimer = null;
+      }
+
+      // Hold cleanup
+      const holdProtected = this.holdEnteredAt > 0 && (Date.now() - this.holdEnteredAt) < 3000;
+      if (justFinished && this._holdActive && !holdProtected) {
+        const prevMode = this.preHoldMode;
+        const prevTemp = this.preHoldTemp;
+        this.holdEnteredAt = 0;
+        this._holdActive = false;
+        this.updateState({ holdActive: false, heatMode: prevMode, targetTemp: prevTemp });
+        this.writeModePacket(prevMode).catch(console.error);
+        this.writeTempPacket(prevTemp, this.state.profile || 1).catch(console.error);
+      }
+    } else if (cmd === 0xa7 && data.length >= 6) {
+      const a7Profile = data[2];
+      const holdTime = data[4];
+      if (a7Profile >= 1 && a7Profile <= 5 && holdTime >= 1 && holdTime <= 90) {
+        const profileHoldTimes = { ...this.state.profileHoldTimes, [a7Profile]: holdTime };
+        const updates: Partial<DeviceState> = { profileHoldTimes };
+        if (a7Profile === this.state.profile) updates.holdTime = holdTime;
+        this.updateState(updates);
+      }
+    } else if (cmd === 0xa2 && data.length >= 8) {
+      const totalLen = data.length;
+      if (totalLen === 19 && data[data.length - 1] === 0xa2) {
+        const favTemp = (data[2] << 8) | data[3];
+        const totalCycles = (data[6] << 8) | data[7];
+        const mostInDay = (data[8] << 8) | data[9];
+        const chargeCycles = (data[10] << 8) | data[11];
+        const favProfile = data[12];
+        const favHold = data[17];
+        if (favTemp >= 200 && favTemp <= 700 && totalCycles > 0) {
+          this.updateState({
+            stats: {
+              favoriteTempF: favTemp,
+              totalHeatingCycles: totalCycles,
+              mostCyclesInADay: mostInDay,
+              totalChargeCycles: chargeCycles,
+              favoriteHeatingProfile: favProfile,
+              favoriteHoldTime: favHold,
+              totalTimeSeconds: this.state.stats?.totalTimeSeconds ?? 0,
+            },
+          });
+        }
+      } else if (totalLen === 11 && data[data.length - 1] === 0xa2) {
+        const totalSecs = (data[2] << 24) | (data[3] << 16) | (data[4] << 8) | data[5];
+        if (totalSecs > 0) {
+          this.updateState({
+            stats: {
+              ...(this.state.stats ?? {
+                favoriteTempF: 0, totalHeatingCycles: 0, mostCyclesInADay: 0,
+                totalChargeCycles: 0, favoriteHeatingProfile: 0, favoriteHoldTime: 0,
+              }),
+              totalTimeSeconds: totalSecs,
+            },
+          });
+        }
+      }
+    } else if (cmd === 0xa3 && data.length >= 5) {
+      const profile = data[2];
+      const temp = (data[3] << 8) | data[4];
+      const profileTemps = { ...this.state.profileTemps, [profile]: temp };
+      const updates: Partial<DeviceState> = { profileTemps, a3ReceivedCount: this.state.a3ReceivedCount + 1 };
+      if (profile === this.state.profile && !this._holdActive) {
+        updates.targetTemp = temp;
+      }
+      try { localStorage.setItem(PROFILE_TEMPS_KEY, JSON.stringify(profileTemps)); } catch (_) {}
+      this.updateState(updates);
+    } else if (cmd === 0xa5 && data.length >= 4) {
+      const modeCooldown = (Date.now() - this.modeChangedAt) < 2000;
+      if (modeCooldown) return;
+      const profile = data[2];
+      const mode = data[3];
+      if (profile < 1 || profile > 5) return;
+      const profileModes = { ...this.state.profileModes, [profile]: mode };
+      try { localStorage.setItem(PROFILE_MODES_KEY, JSON.stringify(profileModes)); } catch (_) {}
+      const modeUpdate: Partial<DeviceState> = { profileModes };
+      if (profile === this.state.profile && !this._holdActive) modeUpdate.heatMode = mode;
+      this.updateState(modeUpdate);
+    } else if (cmd === 0xaa && data.length >= 19) {
+      const profile = data[2];
+      const parse = (off: number): DeviceCurvePoint | null => {
+        const tempF = (data[off] << 8) | data[off + 1];
+        const timeSecs = data[off + 4];
+        return (tempF >= 250 && tempF <= 650 && timeSecs <= 90) ? { tempF, timeSecs } : null;
+      };
+      const pts123: DeviceCurvePoint[] = [];
+      const p1 = parse(3); if (p1) pts123.push(p1);
+      const p2 = parse(8); if (p2) pts123.push(p2);
+      const p3 = parse(13); if (p3) pts123.push(p3);
+      const existing = this.state.profileCustomCurves[profile] || [];
+      const combined = [...pts123, ...existing.slice(3)];
+      const profileCurves = { ...this.state.profileCustomCurves, [profile]: combined };
+      const updates: Partial<DeviceState> = { profileCustomCurves: profileCurves };
+      if (profile === this.state.profile) updates.customCurve = combined;
+      this.updateState(updates);
+    } else if (cmd === 0xab && data.length >= 19) {
+      const profile = data[2];
+      const parse = (off: number): DeviceCurvePoint | null => {
+        const tempF = (data[off] << 8) | data[off + 1];
+        const timeSecs = data[off + 4];
+        return (tempF >= 250 && tempF <= 650 && timeSecs <= 90) ? { tempF, timeSecs } : null;
+      };
+      const pts456: DeviceCurvePoint[] = [];
+      const p4 = parse(3); if (p4) pts456.push(p4);
+      const p5 = parse(8); if (p5) pts456.push(p5);
+      const p6 = parse(13); if (p6) pts456.push(p6);
+      const existing = this.state.profileCustomCurves[profile] || [];
+      const combined = [...existing.slice(0, 3), ...pts456];
+      const profileCurves = { ...this.state.profileCustomCurves, [profile]: combined };
+      const updates: Partial<DeviceState> = { profileCustomCurves: profileCurves };
+      if (profile === this.state.profile) updates.customCurve = combined;
+      this.updateState(updates);
+    }
+  }
+
+  private async write(data: number[]): Promise<boolean> {
+    if (!this.deviceId) return false;
+
+    this.writeQueue = this.writeQueue.then(async () => {
+      try {
+        await BleClient.write(
+          this.deviceId!,
+          this.svcUuid,
+          this.writeUuid,
+          numbersToDataView(data),
+        );
+        return true;
+      } catch (error) {
+        console.error("Capacitor write failed:", error);
+        return false;
+      }
+    });
+
+    return this.writeQueue;
+  }
+
+  private buildB9(heat: boolean, extendCount: number): number[] {
+    const lightMode = this.settingsReceived ? this.state.lightMode : 0x1a;
+    const brightness = this.settingsReceived ? this.state.brightness : 50;
+    const haptic = this.settingsReceived ? this.state.haptic : true;
+    const autoShutOff = this.settingsReceived ? this.state.autoShutOff : 15;
+    const ec = Math.max(0, Math.min(9, extendCount || 0));
+    return [
+      0xb9, 0x14, 0x00,
+      this.state.profile || 1,
+      0x00, 0x01,
+      lightMode,
+      0x01,
+      autoShutOff,
+      0x0f,
+      heat ? 0xaa : 0x00,
+      haptic ? 0xaa : 0x00,
+      ec,
+      brightness,
+      0x00, 0x00, 0x00, 0x00, 0x00,
+      0xb9,
+    ];
+  }
+
+  private async syncTime(): Promise<void> {
+    const now = new Date();
+    await this.write([
+      0xb1, 0x09,
+      (now.getFullYear() >> 8) & 0xff,
+      now.getFullYear() & 0xff,
+      now.getMonth() + 1,
+      now.getDate(),
+      now.getHours(),
+      now.getMinutes(),
+      0xb1,
+    ]);
+  }
+
+  private requestStatsRefresh(): void {
+    if (!this.deviceId) return;
+    const now = new Date();
+    this.write([
+      0xb1, 0x09,
+      (now.getFullYear() >> 8) & 0xff, now.getFullYear() & 0xff,
+      now.getMonth() + 1, now.getDate(),
+      now.getHours(), now.getMinutes(),
+      0xb1,
+    ]).catch(() => {});
+  }
+
+  private writeModePacket(mode: number): Promise<boolean> {
+    this.modeChangedAt = Date.now();
+    return this.write([0xb5, 0x05, 0x01, mode, 0xb5]);
+  }
+
+  private writeTempPacket(tempF: number, profile?: number): Promise<boolean> {
+    const p = profile ?? this.state.profile ?? 1;
+    const clamped = Math.max(250, Math.min(650, tempF));
+    const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
+    return this.write([
+      0xb3, 0x08, p,
+      (clamped >> 8) & 0xff, clamped & 0xff,
+      (sync >> 8) & 0xff, sync & 0xff,
+      0xb3,
+    ]);
+  }
+
+  // ---- Public API ----
+
+  async setTemperature(temp: number): Promise<boolean> {
+    const clamped = Math.max(250, Math.min(650, temp));
+    this.updateState({ targetTemp: clamped });
+    return this.writeTempPacket(clamped);
+  }
+
+  async setProfile(profile: number): Promise<boolean> {
+    const updates: Partial<DeviceState> = { profile };
+    if (this.state.profileTemps[profile]) {
+      updates.targetTemp = this.state.profileTemps[profile];
+    }
+    const storedMode = this.state.profileModes[profile];
+    if (storedMode) updates.heatMode = storedMode;
+    this.profileChangedAt = Date.now();
+    this.updateState(updates);
+    const pkt = this.buildB9(this.state.heating, this.state.sessionExtend);
+    pkt[3] = profile;
+    return this.write(pkt);
+  }
+
+  async setHeatMode(mode: number): Promise<boolean> {
+    const profile = this.state.profile || 1;
+    const profileModes = { ...this.state.profileModes, [profile]: mode };
+    this.updateState({ heatMode: mode, profileModes });
+    try { localStorage.setItem(PROFILE_MODES_KEY, JSON.stringify(profileModes)); } catch (_) {}
+    this.modeChangedAt = Date.now();
+    return this.write([0xb5, 0x05, profile, mode, 0xb5]);
+  }
+
+  async setProfileMode(profile: number, mode: number): Promise<boolean> {
+    const profileModes = { ...this.state.profileModes, [profile]: mode };
+    this.updateState({ profileModes });
+    if (profile === this.state.profile) {
+      this.updateState({ heatMode: mode });
+    }
+    this.modeChangedAt = Date.now();
+    return this.write([0xb5, 0x05, profile, mode, 0xb5]);
+  }
+
+  async setCustomCurve(points: DeviceCurvePoint[]): Promise<boolean> {
+    const profile = this.state.profile || 1;
+    const active = points.filter(p => p.tempF >= 250).slice(0, 6);
+    const profileCustomCurves = { ...this.state.profileCustomCurves, [profile]: active };
+    this.updateState({ heatMode: 0xf1, customCurve: active, profileCustomCurves });
+    try { localStorage.setItem('switch2_profile_custom_curves', JSON.stringify(profileCustomCurves)); } catch (_) {}
+
+    const mkPt = (pt: DeviceCurvePoint): number[] => {
+      const f = Math.max(250, Math.min(650, pt.tempF));
+      const t = Math.max(0, Math.min(90, pt.timeSecs));
+      const c = Math.round((f - 32) * 5 / 9);
+      return [(f >> 8) & 0xff, f & 0xff, 0x00, c, t];
+    };
+    const zero = [0, 0, 0, 0, 0];
+    const get = (i: number): number[] => i < active.length ? mkPt(active[i]) : zero;
+
+    await this.write([0xb5, 0x05, profile, 0xf1, 0xb5]);
+    await delay(100);
+    await this.write([0xba, 0x13, profile, ...get(0), ...get(1), ...get(2), 0xba]);
+    await delay(100);
+    return this.write([0xbb, 0x13, profile, ...get(3), ...get(4), ...get(5), 0xbb]);
+  }
+
+  async setProfileCustomCurve(profile: number, points: DeviceCurvePoint[]): Promise<boolean> {
+    const active = points.filter(p => p.tempF >= 250).slice(0, 6);
+    const profileCustomCurves = { ...this.state.profileCustomCurves, [profile]: active };
+    const updates: Partial<DeviceState> = { profileCustomCurves };
+    if (profile === this.state.profile) {
+      updates.heatMode = 0xf1;
+      updates.customCurve = active;
+    }
+    this.updateState(updates);
+    try { localStorage.setItem('switch2_profile_custom_curves', JSON.stringify(profileCustomCurves)); } catch (_) {}
+
+    const mkPt = (pt: DeviceCurvePoint): number[] => {
+      const f = Math.max(250, Math.min(650, pt.tempF));
+      const t = Math.max(0, Math.min(90, pt.timeSecs));
+      const c = Math.round((f - 32) * 5 / 9);
+      return [(f >> 8) & 0xff, f & 0xff, 0x00, c, t];
+    };
+    const zero = [0, 0, 0, 0, 0];
+    const get = (i: number): number[] => i < active.length ? mkPt(active[i]) : zero;
+
+    await this.write([0xb5, 0x05, profile, 0xf1, 0xb5]);
+    await delay(100);
+    await this.write([0xba, 0x13, profile, ...get(0), ...get(1), ...get(2), 0xba]);
+    await delay(100);
+    return this.write([0xbb, 0x13, profile, ...get(3), ...get(4), ...get(5), 0xbb]);
+  }
+
+  async startHeat(): Promise<boolean> {
+    this._lastStartAt = Date.now();
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    return this.write(this.buildB9(true, 0));
+  }
+
+  async stopHeat(): Promise<boolean> {
+    this._lastStopAt = Date.now();
+    this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
+    return this.write(this.buildB9(false, 0));
+  }
+
+  async addTime(): Promise<boolean> {
+    if (this.state.sessionMaxReached || this.state.sessionExtend >= this.state.maxExtensions) return false;
+    this._lastAddTimeAt = Date.now();
+    const currentExtend = this.state.sessionExtend || 0;
+    const newExtend = Math.min(currentExtend + 1, this.state.maxExtensions);
+    this.updateState({
+      countdown: Math.min(90, this.state.countdown + 10),
+      sessionExtend: newExtend,
+    });
+    return this.write(this.buildB9(true, newExtend));
+  }
+
+  async fire(): Promise<boolean> {
+    return this.write(this.buildB9(!this.state.heating, this.state.sessionExtend));
+  }
+
+  async stealthFire(): Promise<boolean> {
+    const savedBrightness = this.state.brightness;
+    this._lastStartAt = Date.now();
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    this.state = { ...this.state, brightness: 100 };
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    const result = await this.write(this.buildB9(true, 0));
+    this.state = { ...this.state, brightness: savedBrightness };
+    return result;
+  }
+
+  setStealthMode(enabled: boolean): void {
+    this.stealthMode = enabled;
+  }
+
+  async toggleHold(): Promise<void> {
+    if (!this.state.heating) return;
+    const profile = this.state.profile || 1;
+
+    if (!this.state.holdActive) {
+      this.preHoldMode = this.state.heatMode;
+      this.preHoldTemp = this.state.targetTemp;
+      const lockTemp = this.state.temperature;
+
+      this.holdEnteredAt = Date.now();
+      this._holdActive = true;
+      this.updateState({ holdActive: true, heatMode: 0xa1, targetTemp: lockTemp });
+
+      await this.write(this.buildB9(false, 0));
+      await delay(500);
+      await this.writeModePacket(0xa1);
+      await delay(200);
+      await this.writeTempPacket(lockTemp, profile);
+      await delay(200);
+      await this.write(this.buildB9(true, 0));
+    } else {
+      this.holdEnteredAt = 0;
+      this._holdActive = false;
+      const prevMode = this.preHoldMode;
+      const prevTemp = this.preHoldTemp;
+
+      this.updateState({ holdActive: false, heatMode: prevMode, targetTemp: prevTemp });
+
+      await this.write(this.buildB9(false, 0));
+      await delay(500);
+      await this.writeModePacket(prevMode);
+      await delay(200);
+      await this.writeTempPacket(prevTemp, profile);
+    }
+  }
+
+  async setHaptic(enabled: boolean): Promise<boolean> {
+    this.updateState({ haptic: enabled });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async setBrightness(val: number): Promise<boolean> {
+    this.updateState({ brightness: val });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async setLightMode(val: number): Promise<boolean> {
+    this.updateState({ lightMode: val });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async setAutoShutOff(mins: number): Promise<boolean> {
+    this.updateState({ autoShutOff: mins });
+    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+  }
+
+  async startClean(): Promise<boolean> {
+    return this.write([0xc6, 0x04, 0xaa, 0xc6]);
+  }
+
+  async stopClean(): Promise<boolean> {
+    return this.write([0xc6, 0x04, 0x00, 0xc6]);
+  }
+
+  async setProfileTemperature(profile: number, temp: number): Promise<boolean> {
+    if (profile < 1 || profile > 5) {
+      console.error("Profile must be 1-5");
+      return false;
+    }
+
+    const clamped = Math.max(250, Math.min(600, temp));
+    const profileTemps = { ...this.state.profileTemps, [profile]: clamped };
+    const updates: Partial<DeviceState> = { profileTemps };
+    if (profile === this.state.profile && !this._holdActive) updates.targetTemp = clamped;
+    this.updateState(updates);
+    try { localStorage.setItem(PROFILE_TEMPS_KEY, JSON.stringify(profileTemps)); } catch (_) {}
+
+    const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
+
+    return this.write([
+      0xb3, 0x08, profile,
+      (clamped >> 8) & 0xff, clamped & 0xff,
+      (sync >> 8) & 0xff, sync & 0xff,
+      0xb3,
+    ]);
+  }
+
+  async setHoldTime(seconds: number, profile?: number): Promise<boolean> {
+    const clamped = Math.max(0, Math.min(90, seconds));
+    const p = profile ?? this.state.profile ?? 1;
+    const profileHoldTimes = { ...this.state.profileHoldTimes, [p]: clamped };
+    const updates: Partial<DeviceState> = { profileHoldTimes };
+    if (p === this.state.profile) updates.holdTime = clamped;
+    this.updateState(updates);
+    try { localStorage.setItem(PROFILE_HOLD_TIMES_KEY, JSON.stringify(profileHoldTimes)); } catch (_) {}
+    return this.write([0xb7, 0x06, p, (clamped >> 8) & 0xff, clamped & 0xff, 0xb7]);
+  }
+
+  getState(): DeviceState {
+    return this.state;
+  }
+}
+
+export const bluetoothService = new CapacitorBluetoothService();

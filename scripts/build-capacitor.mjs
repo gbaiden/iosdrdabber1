@@ -1,0 +1,49 @@
+import { execSync } from "child_process";
+import { existsSync, copyFileSync, mkdirSync, readFileSync } from "fs";
+import { resolve } from "path";
+
+const isRelease = process.argv.includes("release") || process.argv.includes("--release");
+
+const ROOT = resolve(import.meta.dirname, "..");
+const CAPACITOR = resolve(ROOT, "capacitor");
+const ANDROID = resolve(CAPACITOR, "android");
+const APK_SRC = resolve(ANDROID, "app", "build", "outputs", "apk", isRelease ? "release" : "debug", isRelease ? "app-release.apk" : "app-debug.apk");
+const OUT_DIR = resolve(ROOT, isRelease ? "android release" : "android test");
+const UPDATES_DIR = resolve(ROOT, "dist-updates", "apks");
+
+// Read versionName from build.gradle
+const buildGradle = readFileSync(resolve(ANDROID, "app", "build.gradle"), "utf-8");
+const versionMatch = buildGradle.match(/versionName\s+"([^"]+)"/);
+const versionName = versionMatch ? versionMatch[1] : "unknown";
+const outName = `skrunkcontrollerv${versionName}.apk`;
+const OUT_FILE = resolve(OUT_DIR, outName);
+const UPDATES_FILE = resolve(UPDATES_DIR, outName);
+
+console.log(`Building ${isRelease ? "RELEASE" : "TEST"} APK (${outName})...`);
+
+// Step 1: Build web app
+console.log("\n[1/3] Building web app...");
+execSync("npx tsc -b && npx vite build", { stdio: "inherit", cwd: ROOT });
+
+// Step 2: Copy to Capacitor
+console.log("\n[2/3] Copying to Capacitor...");
+execSync("npx cap copy android", { stdio: "inherit", cwd: CAPACITOR });
+
+// Step 3: Build APK
+console.log(`\n[3/3] Building Android APK...`);
+execSync(`gradlew assemble${isRelease ? "Release" : "Debug"}`, { stdio: "inherit", cwd: ANDROID, shell: "cmd.exe" });
+
+// Step 4: Copy APK to both output directory and dist-updates/apks/
+if (!existsSync(APK_SRC)) {
+  console.error(`\nERROR: APK not found at ${APK_SRC}`);
+  process.exit(1);
+}
+mkdirSync(OUT_DIR, { recursive: true });
+copyFileSync(APK_SRC, OUT_FILE);
+
+mkdirSync(UPDATES_DIR, { recursive: true });
+copyFileSync(APK_SRC, UPDATES_FILE);
+
+console.log(`\nDone! APK saved to:`);
+console.log(`  ${OUT_FILE}`);
+console.log(`  ${UPDATES_FILE}`);

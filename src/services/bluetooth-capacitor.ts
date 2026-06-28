@@ -82,6 +82,8 @@ export interface DeviceState {
   a9ReceivedCount: number;
   stats: DeviceStats | null;
   sessionExtend: number;
+  sessionMaxReached: boolean;
+  maxExtensions: number;
 }
 
 export const initialState: DeviceState = {
@@ -110,6 +112,8 @@ export const initialState: DeviceState = {
   a9ReceivedCount: 0,
   stats: null,
   sessionExtend: 0,
+  sessionMaxReached: false,
+  maxExtensions: 0,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -121,6 +125,7 @@ function delay(ms: number): Promise<void> {
 class CapacitorBluetoothService {
   private deviceId: string | null = null;
   private deviceType: 'switch2' | 'switchgo' | null = null;
+  private _userDisconnected = false;
   private state: DeviceState = { ...initialState };
   private writeQueue: Promise<boolean> = Promise.resolve(true);
   private stateCallback: StateCallback | null = null;
@@ -222,6 +227,7 @@ class CapacitorBluetoothService {
       this.deviceId = storedId;
       this.deviceType = storedType || 'switch2';
       await this.setupNotifications();
+      this._userDisconnected = false;
       this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       await this.syncTime();
       return true;
@@ -234,6 +240,7 @@ class CapacitorBluetoothService {
         this.deviceId = storedId;
         this.deviceType = storedType || 'switch2';
         await this.setupNotifications();
+        this._userDisconnected = false;
         this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
         await this.syncTime();
         return true;
@@ -274,6 +281,7 @@ class CapacitorBluetoothService {
 
       await BleClient.connect(this.deviceId, () => this.handleDisconnect());
       await this.setupNotifications();
+      this._userDisconnected = false;
       this.updateState({ connected: true, deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       await this.syncTime();
 
@@ -288,6 +296,7 @@ class CapacitorBluetoothService {
   }
 
   private handleDisconnect() {
+    if (this._userDisconnected) return;
     this.deviceId = null;
     this.deviceType = null;
     this.settingsReceived = false;
@@ -307,6 +316,7 @@ class CapacitorBluetoothService {
   }
 
   async disconnect(): Promise<void> {
+    this._userDisconnected = true;
     if (this.deviceId) {
       try { await BleClient.stopNotifications(this.deviceId, this.svcUuid, this.notifyUuid); } catch { /* ignore */ }
       try { await BleClient.disconnect(this.deviceId); } catch { /* ignore */ }
@@ -346,6 +356,7 @@ class CapacitorBluetoothService {
       const recentAdd = (now - this._lastAddTimeAt) < this.CMD_COOLDOWN;
       const effectiveHeating =
         (!isHeating && recentStart) ? true :
+        (!isHeating && recentAdd) ? true :
         (isHeating && recentStop) ? false :
         isHeating;
 
@@ -367,6 +378,10 @@ class CapacitorBluetoothService {
       if (recentAdd) {
         delete updates.countdown;
         delete updates.sessionExtend;
+      }
+
+      if (!recentAdd && countdown >= 90 && !this.state.sessionMaxReached) {
+        updates.sessionMaxReached = true;
       }
 
       // Mode/profile handling (same as bluetooth.ts)
@@ -716,7 +731,9 @@ class CapacitorBluetoothService {
 
   async startHeat(): Promise<boolean> {
     this._lastStartAt = Date.now();
-    this.updateState({ heating: true, countdown: 0, sessionExtend: 0 });
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
     return this.write(this.buildB9(true, 0));
   }
 
@@ -727,9 +744,10 @@ class CapacitorBluetoothService {
   }
 
   async addTime(): Promise<boolean> {
+    if (this.state.sessionMaxReached || this.state.sessionExtend >= this.state.maxExtensions) return false;
     this._lastAddTimeAt = Date.now();
     const currentExtend = this.state.sessionExtend || 0;
-    const newExtend = Math.min(9, currentExtend + 1);
+    const newExtend = Math.min(currentExtend + 1, this.state.maxExtensions);
     this.updateState({
       countdown: Math.min(90, this.state.countdown + 10),
       sessionExtend: newExtend,
@@ -743,9 +761,12 @@ class CapacitorBluetoothService {
 
   async stealthFire(): Promise<boolean> {
     const savedBrightness = this.state.brightness;
+    this._lastStartAt = Date.now();
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
     this.state = { ...this.state, brightness: 100 };
-    this.updateState({ heating: true, countdown: 0 });
-    const result = await this.write(this.buildB9(true, this.state.sessionExtend));
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    const result = await this.write(this.buildB9(true, 0));
     this.state = { ...this.state, brightness: savedBrightness };
     return result;
   }

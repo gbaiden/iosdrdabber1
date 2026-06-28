@@ -428,6 +428,10 @@ body {
   color: rgba(255,255,255,0.75) !important;
 }
 .clean-dismiss-btn:hover { background: rgba(255,255,255,0.2) !important; }
+.promo-download-btn { background: #0066cc !important; }
+.promo-download-btn:hover { background: #0052a3 !important; }
+.promo-dismiss-btn { background: #b83232 !important; }
+.promo-dismiss-btn:hover { background: #8f2020 !important; }
 
 /* ===== Cleaning Assist Drawer Button ===== */
 .clean-assist-btn {

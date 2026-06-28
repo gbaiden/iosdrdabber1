@@ -94,6 +94,8 @@ export interface DeviceState {
   a9ReceivedCount: number; // fresh a9 packets received since last connect
   stats: DeviceStats | null;
   sessionExtend: number; // 0-9, number of +10s extensions applied
+  sessionMaxReached: boolean; // true if countdown hit 90 at any point this session
+  maxExtensions: number; // max +10 presses allowed this session
 }
 
 export const initialState: DeviceState = {
@@ -122,6 +124,8 @@ export const initialState: DeviceState = {
   a9ReceivedCount: 0,
   stats: null,
   sessionExtend: 0,
+  sessionMaxReached: false,
+  maxExtensions: 0,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -142,10 +146,7 @@ class BluetoothService {
     this._disconnectHandler = () => {
       this.stopHealthCheck();
       this.updateState({ connected: false, heating: false, deviceType: null });
-      if (this._userDisconnected) {
-        this._userDisconnected = false;
-        return;
-      }
+      if (this._userDisconnected) return;
       if (localStorage.getItem('switch2_autoconnect') === '0') return;
       this._foundLogPending = true;
       this._scanning = false;
@@ -239,6 +240,7 @@ class BluetoothService {
     if (document.visibilityState === 'visible' && this.state.connected && !this.server?.connected) {
       this.stopHealthCheck();
       this.updateState({ connected: false, heating: false, deviceType: null });
+      if (this._userDisconnected) return;
       this._foundLogPending = true;
       this._scanning = false;
       if (localStorage.getItem('switch2_autoconnect') !== '0') {
@@ -255,6 +257,7 @@ class BluetoothService {
       if (this.state.connected && !this.server?.connected) {
         this.stopHealthCheck();
         this.updateState({ connected: false, heating: false, deviceType: null });
+        if (this._userDisconnected) return;
         this._foundLogPending = true;
         this._scanning = false;
         if (localStorage.getItem('switch2_autoconnect') !== '0') {
@@ -458,6 +461,7 @@ class BluetoothService {
       await this.setupNotifications(notify);
       // Reset counters before syncTime to avoid race (see connect())
       const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
+      this._userDisconnected = false;
       this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this.startHealthCheck();
       await this.syncTime();
@@ -488,6 +492,7 @@ class BluetoothService {
 
       // Reset counters BEFORE syncTime to avoid race where a9/a3 packets arrive
       // during the B1 await and get wiped by the state update.
+      this._userDisconnected = false;
       this.updateState({ connected: true, deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this.startHealthCheck();
       await this.syncTime();
@@ -559,6 +564,7 @@ class BluetoothService {
       const recentAdd    = (now - this._lastAddTimeAt) < this.CMD_COOLDOWN;
       const effectiveHeating =
         (!isHeating && recentStart) ? true  :  // device hasn't processed our start yet
+        (!isHeating && recentAdd)   ? true  :  // device hasn't processed our addTime yet
         (isHeating && recentStop)  ? false :  // device hasn't processed our stop yet
         isHeating;
 
@@ -581,6 +587,10 @@ class BluetoothService {
       if (recentAdd) {
         delete updates.countdown;
         delete updates.sessionExtend;
+      }
+
+      if (!recentAdd && countdown >= 90 && !this.state.sessionMaxReached) {
+        updates.sessionMaxReached = true;
       }
 
       // Update per-profile mode from a9[9] — authoritative, but suppress during cooldowns
@@ -973,7 +983,9 @@ class BluetoothService {
 
   async startHeat(): Promise<boolean> {
     this._lastStartAt = Date.now();
-    this.updateState({ heating: true, countdown: 0, sessionExtend: 0 });
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
     return this.write(this.buildB9(true, 0));
   }
 
@@ -984,9 +996,10 @@ class BluetoothService {
   }
 
   async addTime(): Promise<boolean> {
+    if (this.state.sessionMaxReached || this.state.sessionExtend >= this.state.maxExtensions) return false;
     this._lastAddTimeAt = Date.now();
     const currentExtend = this.state.sessionExtend || 0;
-    const newExtend = Math.min(9, currentExtend + 1);
+    const newExtend = Math.min(currentExtend + 1, this.state.maxExtensions);
     this.updateState({
       countdown: Math.min(90, this.state.countdown + 10),
       sessionExtend: newExtend,
@@ -1002,9 +1015,12 @@ class BluetoothService {
   // without updating the displayed brightness state
   async stealthFire(): Promise<boolean> {
     const savedBrightness = this.state.brightness;
+    this._lastStartAt = Date.now();
+    const startHold = this.state.holdTime || 0;
+    const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
     this.state = { ...this.state, brightness: 100 };
-    this.updateState({ heating: true, countdown: 0 });
-    const result = await this.write(this.buildB9(true, this.state.sessionExtend));
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    const result = await this.write(this.buildB9(true, 0));
     this.state = { ...this.state, brightness: savedBrightness };
     return result;
   }

@@ -8,14 +8,5 @@ export default defineConfig({
   // Use relative base so the app works at any deploy path
   base: './',
 
-  // Don't bundle Tauri plugin - it will be resolved at runtime
-  optimizeDeps: {
-    exclude: ['@mnlphlp/plugin-blec', '@tauri-apps/api'],
-  },
 
-  build: {
-    rollupOptions: {
-      external: ['@mnlphlp/plugin-blec', '@tauri-apps/api'],
-    },
-  },
 })

@@ -1,0 +1,32 @@
+{
+  "name": "Skrunkle Dabber",
+  "subtitle": "Switch 2 controller",
+  "description": "Unofficial Dr Dabber Switch 2 controller app with BLE support, profile management, and more.",
+  "iconURL": "https://update.skrunk.org/icon.png",
+  "website": "https://update.skrunk.org",
+  "tintColor": "00AAFF",
+  "apps": [
+    {
+      "name": "Skrunkle Dabber",
+      "bundleIdentifier": "com.skrunk.dabber",
+      "developerName": "skrunk",
+      "subtitle": "Switch 2 controller",
+      "localizedDescription": "Unofficial Dr Dabber Switch 2 controller app with BLE support.",
+      "iconURL": "https://update.skrunk.org/icon.png",
+      "tintColor": "00AAFF",
+      "category": "utilities",
+      "screenshots": [],
+      "versions": [
+        {
+          "version": "1.1.2",
+          "buildVersion": "4",
+          "date": "2026-06-28",
+          "localizedDescription": "Initial AltStore release",
+          "downloadURL": "https://update.skrunk.org/ios/skrunkcontrollerv1.1.1.ipa",
+          "size": 0
+        }
+      ]
+    }
+  ],
+  "news": []
+}

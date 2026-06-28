@@ -40,9 +40,11 @@ interface IBluetoothService {
 import { bluetoothService as webService } from "./bluetooth";
 
 // Detect environment
+// Capacitor: native bridge sets window.Capacitor before any JS runs via
+// addJavascriptInterface (Android) or WKUserScript (iOS).
 const hasWindow = typeof window !== "undefined";
-const isCapacitor = hasWindow && typeof (window as any).Capacitor !== "undefined" && !!(window as any).Capacitor.isNative;
-const isTauri = hasWindow && ("__TAURI__" in window || "__TAURI_INTERNALS__" in window);
+const isCapacitor = hasWindow && typeof (window as any).Capacitor !== "undefined";
+
 
 let _service: IBluetoothService | null = null;
 let _servicePromise: Promise<IBluetoothService> | null = null;
@@ -56,14 +58,6 @@ async function getService(): Promise<IBluetoothService> {
       _service = capService as any;
     } catch (e) {
       console.warn("Failed to load Capacitor bluetooth, falling back to web:", e);
-      _service = webService;
-    }
-  } else if (isTauri) {
-    try {
-      const { bluetoothService: nativeService } = await import("./bluetooth-native");
-      _service = nativeService as any;
-    } catch (e) {
-      console.warn("Failed to load native bluetooth, falling back to web:", e);
       _service = webService;
     }
   } else {
@@ -90,7 +84,7 @@ class BluetoothServiceProxy implements IBluetoothService {
     });
   }
 
-  isSupported() { return isTauri || this.service.isSupported(); }
+  isSupported() { return isCapacitor || this.service.isSupported(); }
   hasPermissionsBackend() { return this.service.hasPermissionsBackend(); }
   setStateCallback(cb: (state: Partial<import("./bluetooth").DeviceState>) => void) {
     this.pendingCallback = cb;
