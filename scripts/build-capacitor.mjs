@@ -1,6 +1,7 @@
 import { execSync } from "child_process";
 import { existsSync, copyFileSync, mkdirSync, readFileSync } from "fs";
 import { resolve } from "path";
+import { findAndroidJdk, gradleEnv } from "./find-jdk.mjs";
 
 const isRelease = process.argv.includes("release") || process.argv.includes("--release");
 
@@ -21,6 +22,18 @@ const UPDATES_FILE = resolve(UPDATES_DIR, outName);
 
 console.log(`Building ${isRelease ? "RELEASE" : "TEST"} APK (${outName})...`);
 
+// Resolve the JDK up front. Gradle dies on an unsupported JVM ("Unsupported
+// class file major version NN") only after the web build has already run, so
+// checking here saves a pointless couple of minutes.
+let jdk;
+try {
+  jdk = findAndroidJdk();
+  console.log(`Gradle JVM: JDK ${jdk.version} (${jdk.source}) — ${jdk.home}`);
+} catch (e) {
+  console.error(`\nERROR: ${e.message}`);
+  process.exit(1);
+}
+
 // Step 1: Build web app
 console.log("\n[1/3] Building web app...");
 execSync("npx tsc -b && npx vite build", { stdio: "inherit", cwd: ROOT });
@@ -31,7 +44,12 @@ execSync("npx cap copy android", { stdio: "inherit", cwd: CAPACITOR });
 
 // Step 3: Build APK
 console.log(`\n[3/3] Building Android APK...`);
-execSync(`gradlew assemble${isRelease ? "Release" : "Debug"}`, { stdio: "inherit", cwd: ANDROID, shell: "cmd.exe" });
+execSync(`gradlew assemble${isRelease ? "Release" : "Debug"}`, {
+  stdio: "inherit",
+  cwd: ANDROID,
+  shell: "cmd.exe",
+  env: gradleEnv(jdk), // gradlew.bat takes its JVM from JAVA_HOME
+});
 
 // Step 4: Copy APK to both output directory and dist-updates/apks/
 if (!existsSync(APK_SRC)) {
