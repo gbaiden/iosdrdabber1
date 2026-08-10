@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, memo, useCallback } from "react";
 import type { DeviceCurvePoint } from "../services";
 import { validateCurve } from "../services/profileCodec";
-import { selectOnFocus } from "../inputHelpers";
+import { selectAllProps } from "../inputHelpers";
 
 const STORAGE_KEY = "switch2_device_curve";
 
@@ -210,8 +210,6 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
   const displayTemp = (f: number) => (useCelsius ? fToC(f) : f);
   const unitLabel = useCelsius ? "°C" : "°F";
-  const tempMinInput = useCelsius ? fToC(MIN_TEMP_F) : MIN_TEMP_F;
-  const tempMaxInput = useCelsius ? fToC(MAX_TEMP_F) : MAX_TEMP_F;
 
   /* --- axis scaling ------------------------------------------------------- */
 
@@ -544,12 +542,16 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                     <div className="dcg-edit">
                       <label className="dcg-edit-field">
                         <span>Temp ({unitLabel})</span>
+                        {/* type=text, not number: WebKit refuses to select the
+                            contents of a number input. Dropping min/max costs
+                            nothing — they never constrained typed values, and
+                            commitTemp clamps to the device range and the
+                            ramp-rate envelope regardless. */}
                         <input
-                          type="number" inputMode="numeric"
-                          min={tempMinInput} max={tempMaxInput}
+                          type="text" inputMode="numeric" pattern="[0-9]*"
                           disabled={disabled}
                           value={rawTemp ?? displayTemp(pt.tempF)}
-                          onFocus={selectOnFocus}
+                          {...selectAllProps}
                           onChange={e => setRawTemp(e.target.value)}
                           onBlur={e => commitTemp(i, e.target.value)}
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
@@ -557,12 +559,12 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                       </label>
                       <label className="dcg-edit-field">
                         <span>Time (s)</span>
+                        {/* type=text: see the temp field above. commitTime clamps. */}
                         <input
-                          type="number" inputMode="numeric"
-                          min={0} max={MAX_TIME}
+                          type="text" inputMode="numeric" pattern="[0-9]*"
                           disabled={disabled || i === 0}
                           value={rawTime ?? clocks[i]}
-                          onFocus={selectOnFocus}
+                          {...selectAllProps}
                           onChange={e => setRawTime(e.target.value)}
                           onBlur={e => commitTime(i, e.target.value)}
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}

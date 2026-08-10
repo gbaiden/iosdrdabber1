@@ -2,7 +2,7 @@ import { useState, useCallback } from "react";
 import { HEAT_MODES } from "../services/bluetooth";
 import { encodeProfiles, decodeProfiles, validateCurve } from "../services/profileCodec";
 import type { DecodedProfile, CurvePoint } from "../services/profileCodec";
-import { selectOnFocus } from "../inputHelpers";
+import { selectAllProps } from "../inputHelpers";
 
 interface Props {
   isOpen: boolean;
@@ -201,7 +201,7 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
             <div className="profile-share-label">Paste a profile code:</div>
             <div className="profile-share-import-row">
               <input type="text" className="profile-share-code-input" value={importCode}
-                onFocus={selectOnFocus}
+                {...selectAllProps}
                 onChange={e => setImportCode(e.target.value)}
                 placeholder="Paste code here..." />
               <button className="disclaimer-btn" onClick={previewImport}>Preview</button>

@@ -4,7 +4,7 @@ import type { CurvePoint } from "./services/profileCodec";
 import { useDevice } from "./hooks/useDevice";
 import { profileColor, profileNeedsOutline } from "./profileColors";
 import { DeviceCurvePanel } from "./components/DeviceCurvePanel";
-import { selectOnFocus } from "./inputHelpers";
+import { selectOnFocus, selectAllProps } from "./inputHelpers";
 import LightDrawer from "./components/LightDrawer";
 import StatsDrawer from "./components/StatsDrawer";
 import { bluetoothService } from "./services";
@@ -834,8 +834,11 @@ export default function App() {
             {/* Target input */}
             <div className="target-temp">
               <span className="target-label">Target:</span>
-              <input type="number" inputMode="numeric" className="target-input"
+              {/* type=text, not number: WebKit won't select the contents of a
+                  number input. Value is clamped in handleSetTempDirect. */}
+              <input type="text" inputMode="numeric" pattern="[0-9]*" className="target-input"
                 value={localTarget} disabled={!isConnected}
+                {...selectAllProps}
                 onFocus={(e) => { isTargetFocused.current = true; selectOnFocus(e); }}
                 onBlur={() => { isTargetFocused.current = false; handleSetTempDirect(localTarget); }}
                 onChange={(e) => setLocalTarget(e.target.value)}
@@ -940,9 +943,11 @@ export default function App() {
               <div className="hold-time-row">
                 <div className="hold-time-input-row">
                   <span className="hold-time-label">Hold time:</span>
-                  <input type="number" inputMode="numeric" className="hold-time-input"
+                  {/* type=text: see target-input above. Clamped in onBlur. */}
+                  <input type="text" inputMode="numeric" pattern="[0-9]*" className="hold-time-input"
                     value={localHoldDuration}
                     disabled={!isConnected || state.holdActive}
+                    {...selectAllProps}
                     onFocus={(e) => { isHoldFocused.current = true; selectOnFocus(e); }}
                     onBlur={() => {
                       isHoldFocused.current = false;
