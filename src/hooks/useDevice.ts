@@ -18,14 +18,6 @@ export function useDevice() {
     });
   }, []);
 
-  // Start persistent background scan on mount — runs forever, restarts on disconnect
-  useEffect(() => {
-    if (!isSupported) return;
-    bluetoothService.startBackgroundScan();
-    return () => bluetoothService.stopBackgroundScan();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSupported]);
-
   const connect = useCallback(async (deviceType?: 'switch2' | 'switchgo') => {
     if (!deviceType) return;
     setConnecting(true);
@@ -59,16 +51,16 @@ export function useDevice() {
     await bluetoothService.setHeatMode(mode);
   }, []);
 
-  const setProfileMode = useCallback(async (profile: number, mode: number) => {
-    await bluetoothService.setProfileMode(profile, mode);
+  const setProfileMode = useCallback(async (profile: number, mode: number): Promise<boolean> => {
+    return bluetoothService.setProfileMode(profile, mode);
   }, []);
 
   const setCustomCurve = useCallback(async (points: DeviceCurvePoint[]) => {
     await bluetoothService.setCustomCurve(points);
   }, []);
 
-  const setProfileCustomCurve = useCallback(async (profile: number, points: DeviceCurvePoint[]) => {
-    await bluetoothService.setProfileCustomCurve(profile, points);
+  const setProfileCustomCurve = useCallback(async (profile: number, points: DeviceCurvePoint[]): Promise<boolean> => {
+    return bluetoothService.setProfileCustomCurve(profile, points);
   }, []);
 
   const startHeat = useCallback(async () => {
@@ -115,8 +107,8 @@ export function useDevice() {
     await bluetoothService.toggleHold();
   }, []);
 
-  const setHoldTime = useCallback(async (seconds: number, profile?: number) => {
-    await bluetoothService.setHoldTime(seconds, profile);
+  const setHoldTime = useCallback(async (seconds: number, profile?: number): Promise<boolean> => {
+    return bluetoothService.setHoldTime(seconds, profile);
   }, []);
 
   const stealthFire = useCallback(async () => {

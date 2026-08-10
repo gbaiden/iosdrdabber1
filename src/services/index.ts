@@ -8,6 +8,7 @@ interface IBluetoothService {
   hasPermissionsBackend(): boolean;
   setStateCallback(callback: (state: Partial<import("./bluetooth").DeviceState>) => void): void;
   tryAutoConnect(): Promise<boolean>;
+  setAutoConnectEnabled(enabled: boolean): void;
   startBackgroundScan(): void;
   stopBackgroundScan(): void;
   connect(deviceType: 'switch2' | 'switchgo'): Promise<boolean>;
@@ -95,6 +96,7 @@ class BluetoothServiceProxy implements IBluetoothService {
     await _servicePromise;
     return this.service.tryAutoConnect();
   }
+  setAutoConnectEnabled(enabled: boolean) { this.service.setAutoConnectEnabled(enabled); }
   startBackgroundScan() { this.service.startBackgroundScan(); }
   stopBackgroundScan() { this.service.stopBackgroundScan(); }
   async connect(deviceType: 'switch2' | 'switchgo') {

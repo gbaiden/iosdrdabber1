@@ -10,7 +10,7 @@ body {
 }
 
 #root {
-  min-height: 100dvh;
+  min-height: 0;
 }
 
 /* Hide the BMC floating button visually — we trigger it from our own UI */

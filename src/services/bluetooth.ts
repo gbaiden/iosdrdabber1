@@ -7,11 +7,8 @@ const NOTIFY_CHAR_UUID = "0000fec2-0000-1000-8000-00805f9b34fb";
 const SWITCHGO_ADVERTISED_UUID = "000055e4-0000-1000-8000-00805f9b34fb";
 // Switch Go (Skrunk Go) — data service & characteristics
 const SWITCHGO_SERVICE_UUID = "55535343-fe7d-4ae5-8fa9-9fafd205e455";
-const SWITCHGO_WRITE_UUID = "5833ff02-9b8b-5191-6142-22a4536ef123";
-const SWITCHGO_NOTIFY_UUID = "5833ff03-9b8b-5191-6142-22a4536ef123";
-// Switch Go fallback characteristic UUIDs (original official app values)
-const SWITCHGO_FALLBACK_WRITE_UUID = "49535343-8841-43f4-a8d4-ecbe34729bb3";
-const SWITCHGO_FALLBACK_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
+const SWITCHGO_WRITE_UUID = "49535343-8841-43f4-a8d4-ecbe34729bb3";
+const SWITCHGO_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
 
 const PROFILE_MODES_KEY = "switch2_profile_modes";
 const PROFILE_TEMPS_KEY = "switch2_profile_temps";
@@ -26,7 +23,7 @@ export const HEAT_MODE_NAMES: Record<number, string> = {
   0xf1: "Custom",
 };
 
-export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string }[] = [
+export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[] }[] = [
   { value: 0x00, name: 'Stealth', category: 'stealth' },
   { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
   { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
@@ -36,19 +33,19 @@ export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | '
   { value: 0x07, name: 'Orange', category: 'solid', color: '#f97316' },
   { value: 0x08, name: 'Red', category: 'solid', color: '#ef4444' },
   { value: 0x09, name: 'Pink', category: 'solid', color: '#ec4899' },
-  { value: 0x0a, name: 'Cali Sunset', category: 'theme' },
-  { value: 0x0b, name: 'Purple Haze', category: 'theme' },
-  { value: 0x0c, name: 'Northern Lights', category: 'theme' },
-  { value: 0x0d, name: 'Vegas Nights', category: 'theme' },
-  { value: 0x0e, name: 'Blue Dream', category: 'theme' },
-  { value: 0x0f, name: 'Strawberry Cough', category: 'theme' },
-  { value: 0x10, name: 'Florida Groves', category: 'theme' },
-  { value: 0x11, name: 'Lime Light', category: 'theme' },
-  { value: 0x18, name: 'Blue Cheese', category: 'theme' },
-  { value: 0x19, name: 'Golden Goat', category: 'theme' },
-  { value: 0x1a, name: 'Grape Ape', category: 'theme' },
-  { value: 0x1b, name: 'Miami Vice', category: 'theme' },
-  { value: 0x1c, name: 'Purple Urkle', category: 'theme' },
+  { value: 0x0a, name: 'Cali Sunset', category: 'theme', colors: ['#eab308', '#f97316', '#ec4899'] },
+  { value: 0x0b, name: 'Purple Haze', category: 'theme', colors: ['#a855f7', '#ec4899'] },
+  { value: 0x0c, name: 'Northern Lights', category: 'theme', colors: ['#3b82f6', '#22c55e', '#a855f7', '#06b6d4'] },
+  { value: 0x0d, name: 'Vegas Nights', category: 'theme', colors: ['#3b82f6', '#ec4899', '#eab308', '#06b6d4'] },
+  { value: 0x0e, name: 'Blue Dream', category: 'theme', colors: ['#3b82f6', '#06b6d4'] },
+  { value: 0x0f, name: 'Strawberry Cough', category: 'theme', colors: ['#ef4444', '#ec4899'] },
+  { value: 0x10, name: 'Florida Groves', category: 'theme', colors: ['#f97316', '#eab308'] },
+  { value: 0x11, name: 'Lime Light', category: 'theme', colors: ['#22c55e', '#eab308'] },
+  { value: 0x18, name: 'Blue Cheese', category: 'theme', colors: ['#06b6d4', '#3b82f6', '#eab308', '#ffffff'] },
+  { value: 0x19, name: 'Golden Goat', category: 'theme', colors: ['#3b82f6', '#f97316', '#eab308'] },
+  { value: 0x1a, name: 'Grape Ape', category: 'theme', colors: ['#a855f7', '#22c55e'] },
+  { value: 0x1b, name: 'Miami Vice', category: 'theme', colors: ['#a855f7', '#3b82f6'] },
+  { value: 0x1c, name: 'Purple Urkle', category: 'theme', colors: ['#ec4899', '#eab308', '#a855f7'] },
 ];
 
 export const HEAT_MODES = [0xa1, 0xb1, 0xc1, 0xd1, 0xe1, 0xf1] as const;
@@ -96,6 +93,7 @@ export interface DeviceState {
   sessionExtend: number; // 0-9, number of +10s extensions applied
   sessionMaxReached: boolean; // true if countdown hit 90 at any point this session
   maxExtensions: number; // max +10 presses allowed this session
+  postConnectSyncing: boolean; // true for ~4s after connect — BLE stack still settling
 }
 
 export const initialState: DeviceState = {
@@ -126,6 +124,7 @@ export const initialState: DeviceState = {
   sessionExtend: 0,
   sessionMaxReached: false,
   maxExtensions: 0,
+  postConnectSyncing: false,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -145,9 +144,13 @@ class BluetoothService {
     }
     this._disconnectHandler = () => {
       this.stopHealthCheck();
-      this.updateState({ connected: false, heating: false, deviceType: null });
+      if (this._postConnectTimer !== null) {
+        clearTimeout(this._postConnectTimer);
+        this._postConnectTimer = null;
+      }
+      this.updateState({ connected: false, heating: false, deviceType: null, postConnectSyncing: false });
       if (this._userDisconnected) return;
-      if (localStorage.getItem('switch2_autoconnect') === '0') return;
+      if (!this._autoConnectEnabled) return;
       this._foundLogPending = true;
       this._scanning = false;
       setTimeout(() => this.startBackgroundScan(), 15000);
@@ -165,21 +168,39 @@ class BluetoothService {
     char.addEventListener("characteristicvaluechanged", this._boundHandleNotification);
   }
 
-  private async discoverService(): Promise<{write: BluetoothRemoteGATTCharacteristic, notify: BluetoothRemoteGATTCharacteristic}> {
-    const tries: [string, string, string][] = [
-      [SWITCHGO_SERVICE_UUID, SWITCHGO_WRITE_UUID, SWITCHGO_NOTIFY_UUID],
-      [SWITCHGO_SERVICE_UUID, SWITCHGO_FALLBACK_WRITE_UUID, SWITCHGO_FALLBACK_NOTIFY_UUID],
-      [SWITCHGO_ADVERTISED_UUID, SWITCHGO_WRITE_UUID, SWITCHGO_NOTIFY_UUID],
-      [SWITCHGO_ADVERTISED_UUID, SWITCHGO_FALLBACK_WRITE_UUID, SWITCHGO_FALLBACK_NOTIFY_UUID],
-      [SERVICE_UUID, WRITE_CHAR_UUID, NOTIFY_CHAR_UUID],
-    ];
-    for (const [svc, w, n] of tries) {
+  private async discoverService(deviceType?: 'switch2' | 'switchgo' | null): Promise<{write: BluetoothRemoteGATTCharacteristic, notify: BluetoothRemoteGATTCharacteristic}> {
+    if (!deviceType) {
+      deviceType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null || 'switch2';
+    }
+    // Try the expected device type's UUIDs first, then fall back to the other type
+    const tries: ['switch2', 'switchgo'] = ['switch2', 'switchgo'];
+    const startIdx = deviceType === 'switchgo' ? 1 : 0;
+    for (let i = 0; i < 2; i++) {
+      const type = tries[(startIdx + i) % 2];
       try {
-        const service = await this.server!.getPrimaryService(svc);
-        const write = await service.getCharacteristic(w);
-        const notify = await service.getCharacteristic(n);
-        return { write, notify };
-      } catch { /* try next */ }
+        if (type === 'switchgo') {
+          const service = await this.server!.getPrimaryService(SWITCHGO_SERVICE_UUID);
+          const write = await service.getCharacteristic(SWITCHGO_WRITE_UUID);
+          const notify = await service.getCharacteristic(SWITCHGO_NOTIFY_UUID);
+          return { write, notify };
+        } else {
+          const service = await this.server!.getPrimaryService(SERVICE_UUID);
+          const write = await service.getCharacteristic(WRITE_CHAR_UUID);
+          const notify = await service.getCharacteristic(NOTIFY_CHAR_UUID);
+          return { write, notify };
+        }
+      } catch (e) {
+        console.error(`discoverService: ${type} combo failed:`, e);
+        // Chromium drops the GATT session after a failed getPrimaryService;
+        // reconnect before trying the other device type.
+        if (i === 0 && this.device?.gatt) {
+          try {
+            this.server = await this.device.gatt.connect();
+          } catch {
+            throw new Error("GATT reconnect failed after first discoverService attempt");
+          }
+        }
+      }
     }
     throw new Error("No matching BLE service found");
   }
@@ -191,7 +212,10 @@ class BluetoothService {
   private _scanLoggedOnce = false;
   private _foundLogPending = false;
   private _userDisconnected = false;
+  private _autoConnectEnabled = false;
   private _pickerOpen = false;
+  private _connecting = false;
+  private _postConnectTimer: number | null = null;
 
   // Hold state
   private preHoldMode: number = 0xc1;
@@ -243,7 +267,7 @@ class BluetoothService {
       if (this._userDisconnected) return;
       this._foundLogPending = true;
       this._scanning = false;
-      if (localStorage.getItem('switch2_autoconnect') !== '0') {
+      if (this._autoConnectEnabled) {
         setTimeout(() => this.startBackgroundScan(), 5000);
       }
     }
@@ -260,7 +284,7 @@ class BluetoothService {
         if (this._userDisconnected) return;
         this._foundLogPending = true;
         this._scanning = false;
-        if (localStorage.getItem('switch2_autoconnect') !== '0') {
+        if (this._autoConnectEnabled) {
           setTimeout(() => this.startBackgroundScan(), 5000);
         }
       }
@@ -309,6 +333,21 @@ class BluetoothService {
     this.stateCallback = callback;
   }
 
+  setAutoConnectEnabled(enabled: boolean) {
+    this._autoConnectEnabled = enabled;
+  }
+
+  private _startPostConnectTimer() {
+    if (this._postConnectTimer !== null) {
+      clearTimeout(this._postConnectTimer);
+    }
+    this.updateState({ postConnectSyncing: true });
+    this._postConnectTimer = window.setTimeout(() => {
+      this._postConnectTimer = null;
+      this.updateState({ postConnectSyncing: false });
+    }, 7000);
+  }
+
   private updateState(partial: Partial<DeviceState>) {
     this.state = { ...this.state, ...partial };
     this.stateCallback?.(partial);
@@ -317,7 +356,7 @@ class BluetoothService {
   // Start a persistent background scan — runs forever until connected, restarts on disconnect.
   startBackgroundScan() {
     if (this._scanning) return;
-    if (localStorage.getItem('switch2_autoconnect') === '0') return;
+    if (!this._autoConnectEnabled) return;
     if (!navigator.bluetooth?.getDevices) {
       if (!this._flagWarningShown) {
         console.log("Switch2: enable chrome://flags/#enable-web-bluetooth-new-permissions-backend for auto-connect");
@@ -334,7 +373,7 @@ class BluetoothService {
   }
 
   private async _runScanLoop() {
-    if (localStorage.getItem('switch2_autoconnect') === '0') {
+    if (!this._autoConnectEnabled) {
       this._scanning = false;
       return;
     }
@@ -367,12 +406,16 @@ class BluetoothService {
 
     // finalize: wire up characteristics after gatt.connect()
     const finalize = async () => {
-      const { write, notify } = await this.discoverService();
+      const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
+      const { write, notify } = await this.discoverService(storedType);
       this.writeChar = write;
       await this.setupNotifications(notify);
-      // Reset counters before syncTime to avoid race (see connect())
-      const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
-      this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      // Detect device type from which service actually matched (don't blindly trust stale storedType)
+      const detectedType = write.uuid === SWITCHGO_WRITE_UUID ? 'switchgo' : 'switch2';
+      try { localStorage.setItem('switch2_device_type', detectedType); } catch (_) {}
+      // Don't reset a3/a9ReceivedCount on background reconnect — only on manual connect
+      this.updateState({ connected: true, deviceType: detectedType });
+      this._startPostConnectTimer();
       this.startHealthCheck();
       await this.syncTime();
       try { localStorage.setItem('switch2_device_id', switchDevice!.id); } catch (_) {}
@@ -381,6 +424,11 @@ class BluetoothService {
         this._foundLogPending = false;
       }
     };
+    // Clean up leaked GATT connections in catch blocks
+    const disconnectServer = () => {
+      if (this.server?.connected) try { this.server.disconnect(); } catch { /* ignore */ }
+      this.server = null;
+    };
 
     // Start watchAdvertisements ONCE — fires instantly when device broadcasts.
     // watchAdvertisements() requires a user gesture on initial page load, so we also
@@ -388,15 +436,17 @@ class BluetoothService {
     const supportsWatch = typeof (switchDevice as any).watchAdvertisements === 'function';
     if (supportsWatch) {
       const onAdvert = async () => {
-        if (this.state.connected || !this._scanning || this._pickerOpen) return;
+        if (this.state.connected || !this._scanning || this._pickerOpen || this._connecting) return;
+        this._connecting = true;
         try {
           this.server = await switchDevice!.gatt!.connect();
           if (!this._scanning || this.state.connected) {
-            try { if (this.server.connected) this.server.disconnect(); } catch { /* ignore */ }
+            disconnectServer();
             return;
           }
           await finalize();
-        } catch { /* poll loop will retry */ }
+        } catch { disconnectServer(); }
+        finally { this._connecting = false; }
       };
       switchDevice.addEventListener('advertisementreceived', onAdvert, { once: true });
 
@@ -426,18 +476,20 @@ class BluetoothService {
     // vs 1s on mobile for battery. Better desktop Chromium fallback when watchAdvertisements not available.
     const pollInterval = /mobile|android|iphone|ipad|ipod/i.test(navigator.userAgent) ? 1000 : 500;
     while (this._scanning) {
-      if (this.state.connected || this._pickerOpen || this._userDisconnected) {
+      if (this.state.connected || this._pickerOpen || this._userDisconnected || this._connecting) {
         await new Promise(r => setTimeout(r, pollInterval));
         continue;
       }
+      this._connecting = true;
       try {
         this.server = await switchDevice.gatt!.connect();
         if (!this._scanning || this._userDisconnected || this.state.connected) {
-          if (this.server?.connected) try { this.server.disconnect(); } catch { /* ignore */ }
+          disconnectServer();
           break;
         }
         await finalize();
-      } catch { /* not ready yet */ }
+      } catch { disconnectServer(); }
+      finally { this._connecting = false; }
       await new Promise(r => setTimeout(r, pollInterval));
     }
 
@@ -447,7 +499,7 @@ class BluetoothService {
 
   // Single-attempt auto-connect (kept for external callers / native proxy).
   async tryAutoConnect(): Promise<boolean> {
-    if (localStorage.getItem('switch2_autoconnect') === '0') return false;
+    if (!this._autoConnectEnabled) return false;
     if (!navigator.bluetooth?.getDevices) return false;
     try {
       const devices = await navigator.bluetooth.getDevices();
@@ -456,18 +508,21 @@ class BluetoothService {
       if (!switchDevice) return false;
       this.device = switchDevice;
       this.server = await switchDevice.gatt!.connect();
-      const { write, notify } = await this.discoverService();
+      const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
+      const { write, notify } = await this.discoverService(storedType);
       this.writeChar = write;
       await this.setupNotifications(notify);
       // Reset counters before syncTime to avoid race (see connect())
-      const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
       this._userDisconnected = false;
       this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      this._startPostConnectTimer();
       this.startHealthCheck();
       await this.syncTime();
       try { localStorage.setItem('switch2_device_id', switchDevice.id); } catch (_) {}
       return true;
-    } catch {
+    } catch (e) {
+      console.error("tryAutoConnect failed:", e);
+      if (this.server?.connected) try { this.server.disconnect(); } catch { /* ignore */ }
       return false;
     }
   }
@@ -480,15 +535,17 @@ class BluetoothService {
         filters: [
           { services: [targetUuid] },
         ],
-        optionalServices: [SWITCHGO_ADVERTISED_UUID, SWITCHGO_SERVICE_UUID, SERVICE_UUID],
+        optionalServices: [SWITCHGO_SERVICE_UUID, SERVICE_UUID],
       });
-      this._pickerOpen = false;
       this.setupDisconnectHandler(this.device);
 
       this.server = await this.device.gatt!.connect();
-      const { write, notify } = await this.discoverService();
+      // Keep _pickerOpen true during discoverService + setupNotifications
+      // to block the background scan loop from interfering
+      const { write, notify } = await this.discoverService(deviceType);
       this.writeChar = write;
       await this.setupNotifications(notify);
+      this._pickerOpen = false;
 
       // Reset counters BEFORE syncTime to avoid race where a9/a3 packets arrive
       // during the B1 await and get wiped by the state update.
@@ -502,8 +559,14 @@ class BluetoothService {
       try { localStorage.setItem('switch2_device_type', deviceType); } catch (_) {}
 
       return true;
-    } catch {
+    } catch (e) {
+      console.error("connect() failed:", e);
       this._pickerOpen = false;
+      // If gatt.connect() succeeded but discoverService threw,
+      // disconnect the leaked GATT server so the next attempt isn't blocked
+      if (this.server?.connected) {
+        try { this.server.disconnect(); } catch {}
+      }
       return false;
     }
   }
@@ -614,12 +677,15 @@ class BluetoothService {
           if (storedMode) updates.heatMode = storedMode;
         }
 
-        // Profile changed — also restore stored target temp.
+        // Profile changed — also restore stored target temp and custom curve.
         // Skip during hold — hold owns targetTemp for the duration.
         if (newProfile !== this.state.profile && !this._holdActive) {
           updates.profile = newProfile;
           if (this.state.profileTemps[newProfile]) {
             updates.targetTemp = this.state.profileTemps[newProfile];
+          }
+          if (this.state.profileCustomCurves[newProfile]) {
+            updates.customCurve = this.state.profileCustomCurves[newProfile];
           }
         } else {
           updates.profile = newProfile;
@@ -630,6 +696,16 @@ class BluetoothService {
       const justStarted = !this.prevHeating && isHeating;
       const justFinished = this.prevHeating && !isHeating;
       this.prevHeating = isHeating;
+
+      // Init session counters on any heating start — covers device-triggered fire
+      // (physical button / device panel) where startHeat()/stealthFire() never ran.
+      // maxExtensions = how many +10s presses are available from the current countdown.
+      if (justStarted) {
+        updates.sessionExtend = 0;
+        updates.sessionMaxReached = false;
+        const baseSession = this.state.holdTime || countdown || 0;
+        updates.maxExtensions = Math.max(0, Math.floor((90 - baseSession) / 10));
+      }
 
       this.updateState(updates);
 
@@ -899,6 +975,10 @@ class BluetoothService {
     // Update UI with stored mode — do NOT send b5 (device already tracks mode per profile)
     const storedMode = this.state.profileModes[profile];
     if (storedMode) updates.heatMode = storedMode;
+    // Restore stored custom curve for this profile
+    if (this.state.profileCustomCurves[profile]) {
+      updates.customCurve = this.state.profileCustomCurves[profile];
+    }
     // Stamp cooldown so a9 echoes reporting the old profile don't stomp our optimistic update
     this.profileChangedAt = Date.now();
     this.updateState(updates);
@@ -985,14 +1065,20 @@ class BluetoothService {
     this._lastStartAt = Date.now();
     const startHold = this.state.holdTime || 0;
     const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend, sessionMaxReached: this.state.sessionMaxReached, maxExtensions: this.state.maxExtensions };
     this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
-    return this.write(this.buildB9(true, 0));
+    const ok = await this.write(this.buildB9(true, 0));
+    if (!ok) this.updateState(prevState);
+    return ok;
   }
 
   async stopHeat(): Promise<boolean> {
     this._lastStopAt = Date.now();
+    const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend };
     this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
-    return this.write(this.buildB9(false, 0));
+    const ok = await this.write(this.buildB9(false, 0));
+    if (!ok) this.updateState(prevState);
+    return ok;
   }
 
   async addTime(): Promise<boolean> {
@@ -1109,7 +1195,7 @@ class BluetoothService {
       return false;
     }
 
-    const clamped = Math.max(250, Math.min(600, temp));
+    const clamped = Math.max(250, Math.min(650, temp));
 
     // Update local state immediately so UI reflects the change without waiting for A3 echo
     const profileTemps = { ...this.state.profileTemps, [profile]: clamped };

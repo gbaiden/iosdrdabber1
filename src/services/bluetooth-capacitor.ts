@@ -13,8 +13,8 @@ const NOTIFY_CHAR = numberToUUID(0xfec2);
 // Switch Go
 const SWITCHGO_ADVERTISED_UUID = "000055e4-0000-1000-8000-00805f9b34fb";
 const SWITCHGO_SERVICE_UUID = "55535343-fe7d-4ae5-8fa9-9fafd205e455";
-const SWITCHGO_WRITE_CHAR = "5833ff02-9b8b-5191-6142-22a4536ef123";
-const SWITCHGO_NOTIFY_CHAR = "5833ff03-9b8b-5191-6142-22a4536ef123";
+const SWITCHGO_WRITE_CHAR = "49535343-8841-43f4-a8d4-ecbe34729bb3";
+const SWITCHGO_NOTIFY_CHAR = "49535343-1e4d-4bd9-ba61-23c647249616";
 
 const PROFILE_MODES_KEY = "switch2_profile_modes";
 const PROFILE_TEMPS_KEY = "switch2_profile_temps";
@@ -29,7 +29,7 @@ export const HEAT_MODE_NAMES: Record<number, string> = {
   0xf1: "Custom",
 };
 
-export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string }[] = [
+export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[] }[] = [
   { value: 0x00, name: 'Stealth', category: 'stealth' },
   { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
   { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
@@ -39,19 +39,19 @@ export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | '
   { value: 0x07, name: 'Orange', category: 'solid', color: '#f97316' },
   { value: 0x08, name: 'Red', category: 'solid', color: '#ef4444' },
   { value: 0x09, name: 'Pink', category: 'solid', color: '#ec4899' },
-  { value: 0x0a, name: 'Cali Sunset', category: 'theme' },
-  { value: 0x0b, name: 'Purple Haze', category: 'theme' },
-  { value: 0x0c, name: 'Northern Lights', category: 'theme' },
-  { value: 0x0d, name: 'Vegas Nights', category: 'theme' },
-  { value: 0x0e, name: 'Blue Dream', category: 'theme' },
-  { value: 0x0f, name: 'Strawberry Cough', category: 'theme' },
-  { value: 0x10, name: 'Florida Groves', category: 'theme' },
-  { value: 0x11, name: 'Lime Light', category: 'theme' },
-  { value: 0x18, name: 'Blue Cheese', category: 'theme' },
-  { value: 0x19, name: 'Golden Goat', category: 'theme' },
-  { value: 0x1a, name: 'Grape Ape', category: 'theme' },
-  { value: 0x1b, name: 'Miami Vice', category: 'theme' },
-  { value: 0x1c, name: 'Purple Urkle', category: 'theme' },
+  { value: 0x0a, name: 'Cali Sunset', category: 'theme', colors: ['#eab308', '#f97316', '#ec4899'] },
+  { value: 0x0b, name: 'Purple Haze', category: 'theme', colors: ['#a855f7', '#ec4899'] },
+  { value: 0x0c, name: 'Northern Lights', category: 'theme', colors: ['#3b82f6', '#22c55e', '#a855f7', '#06b6d4'] },
+  { value: 0x0d, name: 'Vegas Nights', category: 'theme', colors: ['#3b82f6', '#ec4899', '#eab308', '#06b6d4'] },
+  { value: 0x0e, name: 'Blue Dream', category: 'theme', colors: ['#3b82f6', '#06b6d4'] },
+  { value: 0x0f, name: 'Strawberry Cough', category: 'theme', colors: ['#ef4444', '#ec4899'] },
+  { value: 0x10, name: 'Florida Groves', category: 'theme', colors: ['#f97316', '#eab308'] },
+  { value: 0x11, name: 'Lime Light', category: 'theme', colors: ['#22c55e', '#eab308'] },
+  { value: 0x18, name: 'Blue Cheese', category: 'theme', colors: ['#06b6d4', '#3b82f6', '#eab308', '#ffffff'] },
+  { value: 0x19, name: 'Golden Goat', category: 'theme', colors: ['#3b82f6', '#f97316', '#eab308'] },
+  { value: 0x1a, name: 'Grape Ape', category: 'theme', colors: ['#a855f7', '#22c55e'] },
+  { value: 0x1b, name: 'Miami Vice', category: 'theme', colors: ['#a855f7', '#3b82f6'] },
+  { value: 0x1c, name: 'Purple Urkle', category: 'theme', colors: ['#ec4899', '#eab308', '#a855f7'] },
 ];
 
 export const HEAT_MODES = [0xa1, 0xb1, 0xc1, 0xd1, 0xe1, 0xf1] as const;
@@ -84,6 +84,7 @@ export interface DeviceState {
   sessionExtend: number;
   sessionMaxReached: boolean;
   maxExtensions: number;
+  postConnectSyncing: boolean;
 }
 
 export const initialState: DeviceState = {
@@ -114,6 +115,7 @@ export const initialState: DeviceState = {
   sessionExtend: 0,
   sessionMaxReached: false,
   maxExtensions: 0,
+  postConnectSyncing: false,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -129,6 +131,7 @@ class CapacitorBluetoothService {
   private state: DeviceState = { ...initialState };
   private writeQueue: Promise<boolean> = Promise.resolve(true);
   private stateCallback: StateCallback | null = null;
+  private _postConnectTimer: number | null = null;
 
   // Service/char UUIDs for the connected device
   private svcUuid = SERVICE_UUID;
@@ -203,6 +206,10 @@ class CapacitorBluetoothService {
     }
   }
 
+  setAutoConnectEnabled(_enabled: boolean): void {
+    // no-op
+  }
+
   startBackgroundScan(): void {
     // Capacitor: periodic retry with stored deviceId is handled in tryAutoConnect
     // No persistent scan needed — connection by stored address is sufficient
@@ -212,13 +219,24 @@ class CapacitorBluetoothService {
     // no-op
   }
 
+  private _startPostConnectTimer() {
+    if (this._postConnectTimer !== null) {
+      clearTimeout(this._postConnectTimer);
+    }
+    this.updateState({ postConnectSyncing: true });
+    this._postConnectTimer = window.setTimeout(() => {
+      this._postConnectTimer = null;
+      this.updateState({ postConnectSyncing: false });
+    }, 7000);
+  }
+
   async tryAutoConnect(): Promise<boolean> {
     const storedId = localStorage.getItem('switch2_device_id');
     const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
     if (!storedId) return false;
 
     try {
-      await BleClient.initialize();
+      await BleClient.initialize({ androidNeverForLocation: true });
       this.setDeviceUuids(storedType || 'switch2');
 
       // On Android, connect directly by MAC address.
@@ -229,6 +247,7 @@ class CapacitorBluetoothService {
       await this.setupNotifications();
       this._userDisconnected = false;
       this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+      this._startPostConnectTimer();
       await this.syncTime();
       return true;
     } catch {
@@ -242,6 +261,7 @@ class CapacitorBluetoothService {
         await this.setupNotifications();
         this._userDisconnected = false;
         this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
+        this._startPostConnectTimer();
         await this.syncTime();
         return true;
       } catch {
@@ -264,7 +284,7 @@ class CapacitorBluetoothService {
 
   async connect(deviceType: 'switch2' | 'switchgo'): Promise<boolean> {
     try {
-      await BleClient.initialize();
+      await BleClient.initialize({ androidNeverForLocation: true });
       this.setDeviceUuids(deviceType);
 
       const targetUUID = deviceType === 'switchgo'
@@ -291,6 +311,11 @@ class CapacitorBluetoothService {
       return true;
     } catch (e) {
       console.error("Capacitor connect failed:", e);
+      if (this.deviceId) {
+        try { BleClient.disconnect(this.deviceId).catch(() => {}); } catch {}
+      }
+      this.deviceId = null;
+      this.deviceType = null;
       return false;
     }
   }
@@ -300,7 +325,11 @@ class CapacitorBluetoothService {
     this.deviceId = null;
     this.deviceType = null;
     this.settingsReceived = false;
-    this.updateState({ connected: false, heating: false, deviceType: null });
+    if (this._postConnectTimer !== null) {
+      clearTimeout(this._postConnectTimer);
+      this._postConnectTimer = null;
+    }
+    this.updateState({ connected: false, heating: false, deviceType: null, postConnectSyncing: false });
   }
 
   private async setupNotifications() {
@@ -405,6 +434,9 @@ class CapacitorBluetoothService {
           if (this.state.profileTemps[newProfile]) {
             updates.targetTemp = this.state.profileTemps[newProfile];
           }
+          if (this.state.profileCustomCurves[newProfile]) {
+            updates.customCurve = this.state.profileCustomCurves[newProfile];
+          }
         } else {
           updates.profile = newProfile;
         }
@@ -414,6 +446,15 @@ class CapacitorBluetoothService {
       const justStarted = !this.prevHeating && isHeating;
       const justFinished = this.prevHeating && !isHeating;
       this.prevHeating = isHeating;
+
+      // Init session counters on any heating start — covers device-triggered fire
+      // (physical button / device panel) where startHeat()/stealthFire() never ran.
+      if (justStarted) {
+        updates.sessionExtend = 0;
+        updates.sessionMaxReached = false;
+        const baseSession = this.state.holdTime || countdown || 0;
+        updates.maxExtensions = Math.max(0, Math.floor((90 - baseSession) / 10));
+      }
 
       this.updateState(updates);
 
@@ -653,6 +694,9 @@ class CapacitorBluetoothService {
     }
     const storedMode = this.state.profileModes[profile];
     if (storedMode) updates.heatMode = storedMode;
+    if (this.state.profileCustomCurves[profile]) {
+      updates.customCurve = this.state.profileCustomCurves[profile];
+    }
     this.profileChangedAt = Date.now();
     this.updateState(updates);
     const pkt = this.buildB9(this.state.heating, this.state.sessionExtend);
@@ -733,14 +777,20 @@ class CapacitorBluetoothService {
     this._lastStartAt = Date.now();
     const startHold = this.state.holdTime || 0;
     const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
+    const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend, sessionMaxReached: this.state.sessionMaxReached, maxExtensions: this.state.maxExtensions };
     this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
-    return this.write(this.buildB9(true, 0));
+    const ok = await this.write(this.buildB9(true, 0));
+    if (!ok) this.updateState(prevState);
+    return ok;
   }
 
   async stopHeat(): Promise<boolean> {
     this._lastStopAt = Date.now();
+    const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend };
     this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
-    return this.write(this.buildB9(false, 0));
+    const ok = await this.write(this.buildB9(false, 0));
+    if (!ok) this.updateState(prevState);
+    return ok;
   }
 
   async addTime(): Promise<boolean> {
@@ -845,7 +895,7 @@ class CapacitorBluetoothService {
       return false;
     }
 
-    const clamped = Math.max(250, Math.min(600, temp));
+    const clamped = Math.max(250, Math.min(650, temp));
     const profileTemps = { ...this.state.profileTemps, [profile]: clamped };
     const updates: Partial<DeviceState> = { profileTemps };
     if (profile === this.state.profile && !this._holdActive) updates.targetTemp = clamped;

@@ -42,10 +42,10 @@ export default function LightDrawer({ isConnected, lightMode, stealthFireEnabled
         <div className="light-modes-grid">
           {LIGHT_MODES.filter(m => m.category === 'solid').map(mode => (
             <button key={mode.value}
-              className={`light-mode-btn${lightMode === mode.value ? ' active' : ''}`}
+              className={`light-mode-btn solid${lightMode === mode.value ? ' active' : ''}`}
               onClick={() => onSetLightMode(mode.value)}
-              disabled={!isConnected}>
-              <span className="light-mode-dot" style={{ backgroundColor: mode.color }} />
+              disabled={!isConnected}
+              style={{ background: mode.color }}>
               <span className="light-mode-name">{mode.name}</span>
             </button>
           ))}
@@ -54,9 +54,10 @@ export default function LightDrawer({ isConnected, lightMode, stealthFireEnabled
         <div className="light-modes-grid">
           {LIGHT_MODES.filter(m => m.category === 'theme').map(mode => (
             <button key={mode.value}
-              className={`light-mode-btn${lightMode === mode.value ? ' active' : ''}`}
+              className={`light-mode-btn theme${lightMode === mode.value ? ' active' : ''}`}
               onClick={() => onSetLightMode(mode.value)}
-              disabled={!isConnected}>
+              disabled={!isConnected}
+              style={{ background: `linear-gradient(to right, ${mode.colors!.join(', ')})` }}>
               <span className="light-mode-name">{mode.name}</span>
             </button>
           ))}
