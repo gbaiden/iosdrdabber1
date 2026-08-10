@@ -4,6 +4,7 @@ import type { CurvePoint } from "./services/profileCodec";
 import { useDevice } from "./hooks/useDevice";
 import { profileColor, profileNeedsOutline } from "./profileColors";
 import { DeviceCurvePanel } from "./components/DeviceCurvePanel";
+import { selectOnFocus } from "./inputHelpers";
 import LightDrawer from "./components/LightDrawer";
 import StatsDrawer from "./components/StatsDrawer";
 import { bluetoothService } from "./services";
@@ -835,7 +836,7 @@ export default function App() {
               <span className="target-label">Target:</span>
               <input type="number" inputMode="numeric" className="target-input"
                 value={localTarget} disabled={!isConnected}
-                onFocus={() => { isTargetFocused.current = true; }}
+                onFocus={(e) => { isTargetFocused.current = true; selectOnFocus(e); }}
                 onBlur={() => { isTargetFocused.current = false; handleSetTempDirect(localTarget); }}
                 onChange={(e) => setLocalTarget(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
@@ -942,7 +943,7 @@ export default function App() {
                   <input type="number" inputMode="numeric" className="hold-time-input"
                     value={localHoldDuration}
                     disabled={!isConnected || state.holdActive}
-                    onFocus={() => { isHoldFocused.current = true; }}
+                    onFocus={(e) => { isHoldFocused.current = true; selectOnFocus(e); }}
                     onBlur={() => {
                       isHoldFocused.current = false;
                       const v = parseInt(localHoldDuration);

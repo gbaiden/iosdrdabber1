@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import { HEAT_MODES } from "../services/bluetooth";
 import { encodeProfiles, decodeProfiles, validateCurve } from "../services/profileCodec";
 import type { DecodedProfile, CurvePoint } from "../services/profileCodec";
+import { selectOnFocus } from "../inputHelpers";
 
 interface Props {
   isOpen: boolean;
@@ -11,7 +12,7 @@ interface Props {
   profileHoldTimes: Record<number, number>;
   profileCustomCurves?: Record<number, CurvePoint[]>;
   useCelsius?: boolean;
-  onImport: (profile: number, temp: number, mode: number, holdTime: number, customCurve?: CurvePoint[]) => void;
+  onImport: (profile: number, temp: number, mode: number, holdTime: number, customCurve?: CurvePoint[], onStatus?: (msg: string) => void) => Promise<boolean>;
 }
 
 type Tab = "export" | "import";
@@ -45,6 +46,8 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
   const [importSelected, setImportSelected] = useState<Record<number, boolean>>({});
   const [importTargets, setImportTargets] = useState<Record<number, number>>({});
   const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState("");
+  const [importStep, setImportStep] = useState(0);
   const [importDone, setImportDone] = useState(false);
 
   const toggleProfile = useCallback((slot: number) => {
@@ -122,20 +125,27 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
   const doImport = useCallback(async () => {
     if (!importResult) return;
     setImporting(true);
-    for (const p of importResult) {
-      if (!importSelected[p.slot]) continue;
+    setImportStatus("");
+    setImportStep(0);
+    const selectedProfiles = importResult.filter(p => importSelected[p.slot]);
+    for (const p of selectedProfiles) {
       const target = importTargets[p.slot] ?? p.slot;
       if (target < 1 || target > 5) continue;
       const modeHex = HEAT_MODES[p.modeIdx] ?? 0xa1;
       const curve = (p.modeIdx === 5 && p.customCurve) ? validateCurve(p.customCurve) : undefined;
-      onImport(target, p.temperature, modeHex, p.holdTime, curve);
-      await new Promise(r => setTimeout(r, 100));
+      const idx = selectedProfiles.indexOf(p);
+      setImportStep(idx);
+      await onImport(target, p.temperature, modeHex, p.holdTime, curve, setImportStatus);
+      setImportStep(idx + 1);
     }
     setImporting(false);
     setImportDone(true);
   }, [importResult, importSelected, importTargets, onImport]);
 
   if (!isOpen) return null;
+
+  const selectedProfiles = importResult?.filter(p => importSelected[p.slot]) ?? [];
+  const selectedCount = selectedProfiles.length;
 
   return (
     <div className="disclaimer-overlay" onClick={onClose}>
@@ -191,6 +201,7 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
             <div className="profile-share-label">Paste a profile code:</div>
             <div className="profile-share-import-row">
               <input type="text" className="profile-share-code-input" value={importCode}
+                onFocus={selectOnFocus}
                 onChange={e => setImportCode(e.target.value)}
                 placeholder="Paste code here..." />
               <button className="disclaimer-btn" onClick={previewImport}>Preview</button>
@@ -233,8 +244,20 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
                   <button className="disclaimer-btn profile-share-import-btn"
                     onClick={doImport}>Import</button>
                 )}
-                {importing && <div className="profile-share-importing">Importing…</div>}
-                {importDone && <div className="profile-share-done">Profiles imported!</div>}
+                {importing && (
+                  <div className="profile-share-importing">
+                    <div className="profiles-loading-title">Importing Profiles</div>
+                    <div className="profiles-loading-bar-track">
+                      <div className="profiles-loading-bar-fill"
+                        style={{ width: selectedCount > 0 ? `${(importStep / selectedCount) * 100}%` : '0%' }} />
+                    </div>
+                    <div className="profiles-loading-count">
+                      {importStep > 0 ? `${importStep} / ${selectedCount}` : ''}
+                    </div>
+                    {importStatus && <div className="profile-share-import-sub">{importStatus}</div>}
+                  </div>
+                )}
+                {importDone && <div className="profile-share-done">Done</div>}
               </div>
             )}
           </div>

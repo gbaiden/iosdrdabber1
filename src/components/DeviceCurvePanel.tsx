@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, memo, useCallback } from "react";
 import type { DeviceCurvePoint } from "../services";
 import { validateCurve } from "../services/profileCodec";
+import { selectOnFocus } from "../inputHelpers";
 
 const STORAGE_KEY = "switch2_device_curve";
 
@@ -548,6 +549,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                           min={tempMinInput} max={tempMaxInput}
                           disabled={disabled}
                           value={rawTemp ?? displayTemp(pt.tempF)}
+                          onFocus={selectOnFocus}
                           onChange={e => setRawTemp(e.target.value)}
                           onBlur={e => commitTemp(i, e.target.value)}
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
@@ -560,6 +562,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                           min={0} max={MAX_TIME}
                           disabled={disabled || i === 0}
                           value={rawTime ?? clocks[i]}
+                          onFocus={selectOnFocus}
                           onChange={e => setRawTime(e.target.value)}
                           onBlur={e => commitTime(i, e.target.value)}
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}

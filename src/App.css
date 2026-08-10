@@ -129,11 +129,10 @@ body {
 .ble-section { display: flex; align-items: center; gap: 10px; padding-left: 20px; border-left: 1px solid rgba(255,255,255,0.2); flex-wrap: wrap; row-gap: 6px; }
 .ble-status { font-size: 12px; opacity: 0.6; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .ble-status.connected { color: #00ff88; opacity: 1; }
-.ble-btn { white-space: nowrap; }
 .ble-btn {
   padding: 6px 12px; border-radius: 8px; border: 2px solid #00aaff;
   background: rgba(0,170,255,0.2); color: #00aaff; font-size: 12px; cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s; white-space: nowrap;
 }
 .ble-btn:hover { background: rgba(0,170,255,0.4); }
 .ble-btn.connected { background: #00aa44; border-color: #00aa44; color: white; }
@@ -1005,3 +1004,29 @@ body {
 }
 .bottom-nav-link:hover { background: rgba(168,85,247,0.1); color: #c084fc; }
 .bottom-nav-link.active { background: rgba(168,85,247,0.2); color: #a855f7; }
+
+/* ===== Mobile text-entry: stop iOS auto-zooming on focus =====
+
+   Safari zooms the viewport whenever a focused input's font-size is under
+   16px, and there's no way back out except pinching. Every text field in the
+   app was 12-15px, so tapping any of them threw the layout off.
+
+   16px is the exact threshold, so this is the smallest change that fixes it.
+   It lives at the very END of the file on purpose: the sizes it overrides are
+   set across four different media blocks, and matching source order beats
+   fighting each of them on specificity.
+
+   Scoped to coarse pointers (and narrow viewports, so it's visible when
+   testing in a resized desktop window) to leave desktop sizing alone. */
+@media (pointer: coarse), (max-width: 600px) {
+  .target-input,
+  .hold-time-input,
+  .dcg-edit-field input,
+  .profile-share-code-input {
+    font-size: 16px;
+  }
+  /* These two have fixed widths tuned to the smaller type; give the taller
+     glyphs somewhere to go so 3-digit values don't clip. */
+  .target-input { min-width: 58px; }
+  .hold-time-input { min-width: 54px; }
+}
