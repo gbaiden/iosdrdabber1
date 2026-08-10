@@ -250,6 +250,10 @@ body {
 .dcg-canvas-wrap {
   background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.1);
   border-radius: 10px; padding: 4px; margin-bottom: 12px;
+  /* Also on the wrapper, not just the svg: the outermost nodes sit right at the
+     plot edge, so a slightly-off grab can land in this padding. Without it that
+     touch would pan the page instead of dragging the point. */
+  touch-action: none; overscroll-behavior: contain;
 }
 /* Aspect is locked to the viewBox (320:168). With preserveAspectRatio="none"
    a mismatched box scales x and y differently, which squashes the node circles
@@ -260,7 +264,12 @@ body {
   touch-action: none; -webkit-user-select: none; user-select: none;
   overflow: visible; cursor: pointer;
 }
-.dcg-grid { stroke: rgba(255,255,255,0.07); stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* Decoration only — keeps the <svg> itself as the hit target for every touch,
+   so touch-action resolution never depends on which child got hit. */
+.dcg-grid {
+  stroke: rgba(255,255,255,0.07); stroke-width: 1;
+  vector-effect: non-scaling-stroke; pointer-events: none;
+}
 .dcg-area { pointer-events: none; }
 .dcg-line {
   fill: none; stroke: #f59e0b; stroke-width: 2;

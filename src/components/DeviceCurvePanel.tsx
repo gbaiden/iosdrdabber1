@@ -248,6 +248,20 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ i: number; dx: number; dy: number } | null>(null);
 
+  // Belt and braces against the page scrolling out from under a drag.
+  // `touch-action: none` on .dcg-canvas is the primary defence, but React
+  // registers its onTouchMove passively, so it could never cancel a scroll that
+  // did start. This listener is explicitly non-passive and swallows touchmove
+  // for the duration of a drag. Re-runs on `collapsed` because the <svg> only
+  // exists while the panel is open.
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const block = (e: TouchEvent) => { if (dragRef.current) e.preventDefault(); };
+    el.addEventListener("touchmove", block, { passive: false });
+    return () => el.removeEventListener("touchmove", block);
+  }, [collapsed]);
+
   const toVB = useCallback((clientX: number, clientY: number) => {
     const el = svgRef.current;
     if (!el) return { x: 0, y: 0 };
