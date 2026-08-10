@@ -127,8 +127,9 @@ body {
 }
 .device-bar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .ble-section { display: flex; align-items: center; gap: 10px; padding-left: 20px; border-left: 1px solid rgba(255,255,255,0.2); flex-wrap: wrap; row-gap: 6px; }
-.ble-status { font-size: 12px; opacity: 0.6; }
+.ble-status { font-size: 12px; opacity: 0.6; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .ble-status.connected { color: #00ff88; opacity: 1; }
+.ble-btn { white-space: nowrap; }
 .ble-btn {
   padding: 6px 12px; border-radius: 8px; border: 2px solid #00aaff;
   background: rgba(0,170,255,0.2); color: #00aaff; font-size: 12px; cursor: pointer;
@@ -250,10 +251,14 @@ body {
   background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.1);
   border-radius: 10px; padding: 4px; margin-bottom: 12px;
 }
+/* Aspect is locked to the viewBox (320:168). With preserveAspectRatio="none"
+   a mismatched box scales x and y differently, which squashes the node circles
+   into ellipses and makes the grab hit-test anisotropic. Matching the ratio
+   keeps units uniform so GRAB_RADIUS means the same thing in both axes. */
 .dcg-canvas {
-  display: block; width: 100%; height: 150px;
+  display: block; width: 100%; aspect-ratio: 320 / 168; height: auto;
   touch-action: none; -webkit-user-select: none; user-select: none;
-  overflow: visible;
+  overflow: visible; cursor: pointer;
 }
 .dcg-grid { stroke: rgba(255,255,255,0.07); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .dcg-area { pointer-events: none; }
@@ -262,11 +267,13 @@ body {
   stroke-linejoin: round; stroke-linecap: round;
   vector-effect: non-scaling-stroke; pointer-events: none;
 }
+/* Nodes are decoration; the <svg> handles pointers via nearest-node hit test. */
+.dcg-node-g { pointer-events: none; }
 .dcg-node {
   fill: #ffffff; stroke: #0f172a; stroke-width: 2;
-  vector-effect: non-scaling-stroke; cursor: grab; touch-action: none;
+  vector-effect: non-scaling-stroke;
 }
-.dcg-node:active { cursor: grabbing; }
+.dcg-node-halo { fill: rgba(56,189,248,0.18); stroke: none; }
 .dcg-node-sel { fill: #38bdf8; stroke: #ffffff; }
 .dcg-node-warn { fill: #fb923c; }
 .dcg-node-disabled { cursor: not-allowed; opacity: 0.5; }
@@ -679,7 +686,6 @@ body {
   .temp-adjust-btn { width: 40px; height: 40px; font-size: 20px; }
   .hold-time-row { width: 160px; }
   .device-curve-panel { margin-top: 6px; }
-  .dcg-canvas { height: 128px; }
   .dcg-item-label { font-size: 13px; }
   .target-input { font-size: 15px; width: 56px; }
   .device-bar {
@@ -697,7 +703,17 @@ body {
   .device-bar-right {
     width: 100%; flex-direction: column; align-items: center; gap: 4px;
   }
-  .ble-section { padding-left: 0; border-left: none; justify-content: center; width: 100%; }
+  /* Keep Connect on the same row as the icon buttons instead of letting it wrap
+     to a second line. Everything below trims width until the row fits: tighter
+     gaps and padding first, then the status word, then the word "Device". */
+  .ble-section {
+    padding-left: 0; border-left: none; justify-content: center; width: 100%;
+    flex-wrap: nowrap; gap: 6px; min-width: 0;
+  }
+  .ble-section > * { flex-shrink: 0; }
+  .settings-btn, .light-btn, .stats-btn { padding: 4px 7px; font-size: 14px; }
+  .ble-status { font-size: 11px; }
+  .ble-btn { font-size: 12px; padding: 5px 9px; }
   .device-bar-actions { width: 100%; }
   .device-bar-actions .share-btn,
   .device-bar-actions .donate-btn { flex: 1; width: auto; justify-content: center; }
@@ -707,7 +723,18 @@ body {
   .light-modes-grid { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   .light-mode-btn { padding: 10px 12px; font-size: 13px; gap: 8px; }
 }
+/* Below ~420px the full row (3 icon buttons + "○ Disconnected" + "+ Connect
+   Device") stops fitting. Drop the status word first — the coloured dot still
+   carries the state — and the button keeps its own row. */
+@media (max-width: 420px) {
+  .ble-status-word { display: none; }
+  .ble-dot { font-size: 13px; }
+}
 @media (max-width: 380px) {
+  /* Last thing to give on the narrowest phones: "+ Connect" still reads fine. */
+  .ble-btn-word { display: none; }
+  .settings-btn, .light-btn, .stats-btn { padding: 4px 6px; }
+  .ble-section { gap: 5px; }
   .container { padding: 4px 6px; }
   .temp { font-size: clamp(22px, 8vw, 30px); }
   .status { font-size: 12px; margin-bottom: 2px; }
@@ -818,7 +845,6 @@ body {
   .ble-status { font-size: 11px; }
   .donate-btn, .share-btn { font-size: 10px; padding: 2px 8px; }
   .device-curve-panel { margin-top: 4px; padding: 8px 10px; }
-  .dcg-canvas { height: 112px; }
   .dcg-canvas-wrap { margin-bottom: 8px; }
   .dcg-item-main { padding: 6px; gap: 8px; }
   .dcg-item-label { font-size: 12px; }

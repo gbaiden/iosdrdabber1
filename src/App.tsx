@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import type { CSSProperties } from "react";
 import type { CurvePoint } from "./services/profileCodec";
 import { useDevice } from "./hooks/useDevice";
+import { profileColor, profileNeedsOutline } from "./profileColors";
 import { DeviceCurvePanel } from "./components/DeviceCurvePanel";
 import LightDrawer from "./components/LightDrawer";
 import StatsDrawer from "./components/StatsDrawer";
 import { bluetoothService } from "./services";
 import { checkForUpdate } from "./services/update";
 import UpdateDialog from "./components/UpdateDialog";
+import BottomNav from "./components/BottomNav";
 import "./App.css";
 
 function fToC(f: number): number {
@@ -14,6 +17,7 @@ function fToC(f: number): number {
 }
 
 const ProfileShare = lazy(() => import("./components/ProfileShare"));
+const LowBatteryDialog = lazy(() => import("./components/LowBatteryDialog"));
 
 export default function App() {
   const {
@@ -187,18 +191,38 @@ export default function App() {
   }, [state.holdActive, toggleHold]);
 
   const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
+  const stateRef = useRef(state);
+  useEffect(() => { stateRef.current = state; }, [state]);
 
-  const handleImportProfile = useCallback(async (profile: number, temp: number, mode: number, holdTime: number, customCurve?: CurvePoint[]) => {
-    await setProfileTemperature(profile, temp);
-    await delay(150);
-    await setProfileMode(profile, mode);
-    await delay(150);
-    await setHoldTime(holdTime, profile);
-    updateHoldDuration(profile, holdTime);
-    await delay(150);
+  const handleImportProfile = useCallback(async (profile: number, temp: number, mode: number, holdTime: number, customCurve?: CurvePoint[], onStatus?: (msg: string) => void) => {
+    const clampedTemp = Math.max(250, Math.min(650, temp));
+    const clampedHold = Math.max(0, Math.min(90, holdTime));
+    onStatus?.(`Writing profile ${profile} temp...`);
+    if (!await setProfileTemperature(profile, clampedTemp)) return false;
+    await delay(300);
+    onStatus?.(`Writing profile ${profile} mode...`);
+    if (!await setProfileMode(profile, mode)) return false;
+    await delay(300);
+    onStatus?.(`Writing profile ${profile} hold time...`);
+    if (!await setHoldTime(clampedHold, profile)) return false;
+    updateHoldDuration(profile, clampedHold);
+    await delay(300);
     if (customCurve && mode === 0xf1) {
-      await setProfileCustomCurve(profile, customCurve);
+      onStatus?.(`Writing profile ${profile} curve...`);
+      if (!await setProfileCustomCurve(profile, customCurve)) return false;
+      await delay(500);
     }
+    onStatus?.(`Verifying profile ${profile}...`);
+    for (let i = 0; i < 10; i++) {
+      await delay(300);
+      const s = stateRef.current;
+      if (
+        s.profileTemps[profile] === clampedTemp &&
+        s.profileModes[profile] === mode &&
+        s.profileHoldTimes[profile] === clampedHold
+      ) return true;
+    }
+    return false;
   }, [setProfileTemperature, setProfileMode, setHoldTime, setProfileCustomCurve, updateHoldDuration]);
 
   // Auto-connect (Experimental) — on by default, persists user choice
@@ -208,24 +232,98 @@ export default function App() {
   });
   const [showAutoConnectInfo, setShowAutoConnectInfo] = useState(false);
 
-  // Auto fullscreen on mobile only — tries immediately, falls back to first touch
+  // Low battery warning (persists across restarts). Default enabled @ 20%.
+  const [lowBatteryEnabled, setLowBatteryEnabled] = useState(() => {
+    const stored = localStorage.getItem('switch2_lowbat_enabled');
+    return stored === null ? true : stored === '1';
+  });
+  const [lowBatteryThreshold, setLowBatteryThreshold] = useState(() => {
+    const stored = localStorage.getItem('switch2_lowbat_threshold');
+    const v = stored ? parseInt(stored) : 20;
+    return isNaN(v) ? 20 : Math.max(5, Math.min(50, v));
+  });
+  const [lowBatteryDismissed, setLowBatteryDismissed] = useState(() => {
+    return localStorage.getItem('switch2_lowbat_dismissed') === '1';
+  });
+  const [showLowBatteryDialog, setShowLowBatteryDialog] = useState(false);
+  const lowBatteryAlertedRef = useRef(false); // prevents repeat fires while below threshold
+  const lowBatteryPrevRef = useRef<number | null>(null); // previous valid battery %
+
+  const handleLowBatteryToggle = useCallback((checked: boolean) => {
+    setLowBatteryEnabled(checked);
+    localStorage.setItem('switch2_lowbat_enabled', checked ? '1' : '0');
+    if (checked) {
+      // Re-arming: clear persistent dismissal + per-crossing guard.
+      localStorage.removeItem('switch2_lowbat_dismissed');
+      setLowBatteryDismissed(false);
+      lowBatteryAlertedRef.current = false;
+      lowBatteryPrevRef.current = null;
+    }
+  }, []);
+
+  const handleLowBatteryThresholdChange = useCallback((val: number) => {
+    const clamped = Math.max(5, Math.min(50, val));
+    setLowBatteryThreshold(clamped);
+    localStorage.setItem('switch2_lowbat_threshold', String(clamped));
+    // Reset crossing state so the new threshold takes effect fresh.
+    lowBatteryAlertedRef.current = false;
+    lowBatteryPrevRef.current = null;
+  }, []);
+
+  // Fire once per downward threshold crossing.
   useEffect(() => {
-    const isMobile = /mobile|android|iphone|ipad|ipod|phone|webos|blackberry|iemobile|opera mini/i.test(navigator.userAgent)
-      || (window.innerWidth < 768 && 'ontouchstart' in window);
-    if (!isMobile) return;
-    const goFull = () => {
-      const el = document.documentElement;
-      const req = el.requestFullscreen?.() || (el as any).webkitRequestFullscreen?.();
-      if (req?.catch) req.catch(() => {}); // ignore gesture errors
-    };
-    goFull();
-    // Some mobile browsers (Bluefy, BLE Link, Chrome) need a user gesture
-    document.addEventListener('pointerdown', goFull, { once: true });
+    if (!state.connected) {
+      lowBatteryPrevRef.current = null;
+      lowBatteryAlertedRef.current = false;
+      return;
+    }
+    // Ignore charging and known-bad FW readings (0% / >100%).
+    if (state.charging) {
+      lowBatteryPrevRef.current = null;
+      return;
+    }
+    const battery = state.battery;
+    if (battery <= 0 || battery > 100) return;
+
+    const prev = lowBatteryPrevRef.current;
+    // First valid reading already below threshold counts as a crossing.
+    const crossing = prev === null
+      ? battery <= lowBatteryThreshold
+      : (prev > lowBatteryThreshold && battery <= lowBatteryThreshold);
+
+    if (battery > lowBatteryThreshold) {
+      // Above threshold: re-arm for the next downward crossing.
+      lowBatteryAlertedRef.current = false;
+    } else if (crossing && !lowBatteryAlertedRef.current) {
+      lowBatteryAlertedRef.current = true;
+      if (lowBatteryEnabled && !lowBatteryDismissed) {
+        setShowLowBatteryDialog(true);
+      }
+    }
+    lowBatteryPrevRef.current = battery;
+  }, [state.connected, state.battery, state.charging, lowBatteryThreshold, lowBatteryEnabled, lowBatteryDismissed]);
+
+  const dismissLowBattery = useCallback(() => setShowLowBatteryDialog(false), []);
+  const dontShowLowBattery = useCallback(() => {
+    localStorage.setItem('switch2_lowbat_dismissed', '1');
+    setLowBatteryDismissed(true);
+    setShowLowBatteryDialog(false);
+  }, []);
+
+  // Sync autoConnect state to bluetooth service on app mount
+  useEffect(() => {
+    const stored = localStorage.getItem('switch2_autoconnect');
+    const enabled = stored === '1';
+    bluetoothService.setAutoConnectEnabled(enabled);
+    if (enabled) {
+      bluetoothService.startBackgroundScan();
+    }
   }, []);
 
   const handleAutoConnectToggle = useCallback((checked: boolean) => {
     setAutoConnect(checked);
     localStorage.setItem('switch2_autoconnect', checked ? '1' : '0');
+    bluetoothService.setAutoConnectEnabled(checked);
     if (checked) {
       bluetoothService.startBackgroundScan();
       if (!hasPermissionsBackend) setShowAutoConnectInfo(true);
@@ -248,8 +346,15 @@ export default function App() {
 
   // Auto-update check
   const [updateInfo, setUpdateInfo] = useState<{ versionName: string; changelog: string; apkUrl: string } | null>(null);
+  const [latestApkUrl, setLatestApkUrl] = useState("https://update.skrunk.org/apks/skrunkcontrollerv1.1.1.apk");
 
-
+  // Fetch the latest APK URL on mount for the native app promo
+  useEffect(() => {
+    fetch("https://update.skrunk.org/latest.json")
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { if (data?.apkUrl) setLatestApkUrl(data.apkUrl); })
+      .catch(() => {});
+  }, []);
 
   // Target temp local input state
   const [localTarget, setLocalTarget] = useState("");
@@ -300,6 +405,15 @@ export default function App() {
   );
   const unitStr = useCelsius ? "C" : "F";
   const isConnected = state.connected;
+
+  // Per-profile fire-button / active-pill color (single source: profileColors.ts).
+  // Exposed as CSS custom properties on .container so fire button + profile pills
+  // share one mapping and can't drift out of sync.
+  const pc = profileColor(state.profile);
+  const containerStyle = {
+    "--profile-fill": pc.fill,
+    "--profile-text": pc.text,
+  } as CSSProperties;
 
   // ---- Actions ----
   const handleFire = useCallback(() => {
@@ -526,8 +640,8 @@ export default function App() {
 
   return (
     <>
-      {/* Profile loading overlay */}
-      {profilesLoading && (
+      {/* Profile loading + post-connect syncing overlay */}
+      {(profilesLoading || state.postConnectSyncing) && (
         <div className="profiles-loading-overlay" aria-busy="true" aria-label="Loading profiles">
           <div className="profiles-loading-box">
             {connecting && !state.connected ? (
@@ -536,6 +650,14 @@ export default function App() {
                 <div className="profiles-loading-bar-track">
                   <div className="profiles-loading-bar-fill profiles-loading-bar-indeterminate" />
                 </div>
+              </>
+            ) : state.postConnectSyncing ? (
+              <>
+                <div className="profiles-loading-title">Syncing</div>
+                <div className="profiles-loading-bar-track">
+                  <div className="profiles-loading-bar-fill profiles-loading-bar-indeterminate" />
+                </div>
+                <div className="profiles-loading-count">Please wait…</div>
               </>
             ) : state.a3ReceivedCount >= 5 && state.a9ReceivedCount < 1 ? (
               <>
@@ -577,14 +699,26 @@ export default function App() {
             <button className={`stats-btn${statsOpen ? ' open' : ''}`} onClick={() => { setStatsOpen(o => !o); setDrawerOpen(false); setLightOpen(false); }} title="Stats">
               📊<span className="settings-btn-label">Stats</span>
             </button>
-            <span className={`ble-status${isConnected ? " connected" : ""}`}>{isConnected ? "● Connected" : "○ Disconnected"}</span>
+            {/* Dot and word are separate elements so narrow screens can drop the
+                word and keep the indicator, rather than wrapping to a new row. */}
+            <span className={`ble-status${isConnected ? " connected" : ""}`}>
+              <span className="ble-dot">{isConnected ? "●" : "○"}</span>
+              <span className="ble-status-word">{isConnected ? "Connected" : "Disconnected"}</span>
+            </span>
             {isConnected ? (
               <button className="ble-btn connected" onClick={disconnect}>Disconnect</button>
             ) : (
-              <button className="ble-btn" onClick={handleConnectClick} disabled={!isSupported}>{connecting ? "Scanning…" : "+ Connect Device"}</button>
+              <button className="ble-btn" onClick={handleConnectClick} disabled={!isSupported}>
+                {connecting ? "Scanning…" : <>+ Connect<span className="ble-btn-word"> Device</span></>}
+              </button>
             )}
           </div>
-          <button className="donate-btn" onClick={handleDonateClick}>🍯 Buy Me a Dab</button>
+          <div className="device-bar-actions">
+            <button className={`share-btn${shareOpen ? ' open' : ''}`} onClick={() => setShareOpen(true)} disabled={!isConnected} title="Share Profiles">
+              📤 Share Profiles
+            </button>
+            <button className="donate-btn" onClick={handleDonateClick}>🍯 Buy Me a Dab</button>
+          </div>
         </div>
       </div>
 
@@ -610,6 +744,14 @@ export default function App() {
               <button className="info-btn" onClick={() => setShowAutoConnectInfo(true)}
                 title="Why is this experimental?" aria-label="Auto Connect info">i</button>
             </div>
+            <div className="toggle-container">
+              <span className="toggle-label">Low Power Warning</span>
+              <label className="toggle-switch">
+                <input type="checkbox" checked={lowBatteryEnabled}
+                  onChange={(e) => handleLowBatteryToggle(e.target.checked)} />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
           </div>
           <div className="drawer-row drawer-slider-row">
             <div className="drawer-slider-group">
@@ -619,6 +761,15 @@ export default function App() {
                 onChange={(e) => setLocalShutoff(parseInt(e.target.value))}
                 onMouseUp={() => setAutoShutOff(localShutoff)}
                 onTouchEnd={() => setAutoShutOff(localShutoff)}
+              />
+            </div>
+          </div>
+          <div className="drawer-row drawer-slider-row">
+            <div className="drawer-slider-group">
+              <div className="drawer-slider-label">Low Power / <span>{lowBatteryThreshold}% battery remaining</span></div>
+              <input type="range" className="drawer-slider" min={5} max={50} step={5}
+                value={lowBatteryThreshold} disabled={!lowBatteryEnabled}
+                onChange={(e) => handleLowBatteryThresholdChange(parseInt(e.target.value))}
               />
             </div>
           </div>
@@ -657,7 +808,7 @@ export default function App() {
       <div className="main-wrapper">
 
         {/* Center: Main Controls */}
-        <div className="container">
+        <div className="container" style={containerStyle}>
 
           {/* LEFT COLUMN: info, temp, modes */}
           <div className="ls-left">
@@ -669,7 +820,7 @@ export default function App() {
             <div className="profile-toggle">
               {[1,2,3,4,5].map((p) => (
                 <button key={p}
-                  className={`profile-btn${state.profile === p ? " active" : ""}`}
+                  className={`profile-btn${state.profile === p ? " active" : ""}${(state.profile === p && profileNeedsOutline(p)) ? " profile-btn-outline" : ""}`}
                   onClick={() => setProfile(p)} disabled={!isConnected}>
                   {p}
                 </button>
@@ -821,11 +972,6 @@ export default function App() {
               </div>
             )}
 
-            <button className="profile-share-btn" onClick={() => setShareOpen(true)}
-              disabled={!isConnected}>
-              Share Profiles
-            </button>
-
           </div>
 
         </div>
@@ -913,11 +1059,11 @@ export default function App() {
             <div className="clean-btn-row">
               <a
                 className="disclaimer-btn promo-download-btn"
-                href="https://update.skrunk.org/apks/skrunkcontrollerv1.1.1.apk"
+                href={latestApkUrl}
                 onClick={dismissNativePromo}
                 style={{ textDecoration: "none", textAlign: "center" }}
               >
-                Download
+                Download Latest
               </a>
               <button className="disclaimer-btn promo-dismiss-btn" onClick={dismissNativePromo}>
                 Dismiss
@@ -936,6 +1082,17 @@ export default function App() {
           useCelsius={useCelsius}
           onImport={handleImportProfile} />
       </Suspense>
+
+      {/* Low battery warning */}
+      {showLowBatteryDialog && (
+        <Suspense fallback={null}>
+          <LowBatteryDialog
+            battery={state.battery}
+            onDontShowAgain={dontShowLowBattery}
+            onDismiss={dismissLowBattery}
+          />
+        </Suspense>
+      )}
 
       {/* Cleaning Assist Modal */}
       {showCleanModal && (
@@ -1015,6 +1172,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {!isNativeApp && <BottomNav />}
     </>
   );
 }

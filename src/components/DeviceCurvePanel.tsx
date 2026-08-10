@@ -92,6 +92,15 @@ function niceAxisMax(lastClock: number): number {
   return MAX_TIME;
 }
 
+/**
+ * How close a press has to land to count as grabbing a node, in viewBox units.
+ * The canvas is rendered at a fixed 320:168 aspect (see .dcg-canvas) so viewBox
+ * units scale uniformly and this stays circular. 26 keeps the target at or
+ * above the 44px accessibility guideline down to a 320px-wide screen; the
+ * visible dot alone would only give you about 11px.
+ */
+const GRAB_RADIUS = 26;
+
 const xFor = (t: number, axisMax: number) => PAD.l + (t / axisMax) * PLOT_W;
 const tFor = (x: number, axisMax: number) => ((x - PAD.l) / PLOT_W) * axisMax;
 const yFor = (f: number) => PAD.t + (1 - (f - MIN_TEMP_F) / TEMP_SPAN) * PLOT_H;
@@ -216,6 +225,19 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const X = useCallback((t: number) => xFor(t, axisMax), [axisMax]);
   const T = useCallback((x: number) => tFor(x, axisMax), [axisMax]);
 
+  const coords = points.map((p, i) => ({ x: X(clocks[i]), y: yFor(p.tempF) }));
+
+  /** Index of the node closest to a point, or -1 if nothing is within reach. */
+  const nearestNode = (vx: number, vy: number) => {
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < coords.length; i++) {
+      const d = Math.hypot(coords[i].x - vx, coords[i].y - vy);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return bestD <= GRAB_RADIUS ? best : -1;
+  };
+
   /* --- mutations ---------------------------------------------------------- */
 
   const commit = useCallback((fn: (p: DeviceCurvePoint[]) => DeviceCurvePoint[]) => {
@@ -224,7 +246,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   }, []);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const dragRef = useRef<number | null>(null);
+  const dragRef = useRef<{ i: number; dx: number; dy: number } | null>(null);
 
   const toVB = useCallback((clientX: number, clientY: number) => {
     const el = svgRef.current;
@@ -254,26 +276,33 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     });
   }, [commit, T]);
 
-  const onNodeDown = (i: number) => (e: React.PointerEvent<SVGCircleElement>) => {
+  // Pointer handling lives on the <svg>, not on each <circle>. Hit-testing by
+  // nearest node means you only have to press NEAR a dot to grab it, which is
+  // the difference between usable and infuriating on a touchscreen.
+  const onCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (disabled) return;
+    const { x, y } = toVB(e.clientX, e.clientY);
+    const i = nearestNode(x, y);
+    if (i < 0) return; // empty space — leave it for double-click-to-add
     e.preventDefault();
-    e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    dragRef.current = i;
+    // Remember where the press landed relative to the node so grabbing from
+    // 20px away doesn't teleport the point under your finger.
+    dragRef.current = { i, dx: coords[i].x - x, dy: coords[i].y - y };
     setFrozenAxis(fittedAxis);
     setSelected(i);
   };
 
-  const onNodeMove = (e: React.PointerEvent<SVGCircleElement>) => {
-    const i = dragRef.current;
-    if (i == null) return;
+  const onCanvasPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const g = dragRef.current;
+    if (!g) return;
     e.preventDefault();
     const { x, y } = toVB(e.clientX, e.clientY);
-    moveTo(i, x, y);
+    moveTo(g.i, x + g.dx, y + g.dy);
   };
 
-  const onNodeUp = (e: React.PointerEvent<SVGCircleElement>) => {
-    if (dragRef.current == null) return;
+  const onCanvasPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!dragRef.current) return;
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     dragRef.current = null;
     setFrozenAxis(null); // axis re-fits to the curve now the drag is done
@@ -315,6 +344,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const onCanvasDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (disabled || points.length >= MAX_POINTS) return;
     const { x, y } = toVB(e.clientX, e.clientY);
+    if (nearestNode(x, y) >= 0) return; // double-tapping an existing node isn't "add here"
     const t = clamp(Math.round(T(x)), MIN_SEG, MAX_TIME);
     let idx = points.length;
     for (let i = 0; i < points.length; i++) {
@@ -398,7 +428,6 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   /* --- paths -------------------------------------------------------------- */
 
   const baseY = PAD.t + PLOT_H;
-  const coords = points.map((p, i) => ({ x: X(clocks[i]), y: yFor(p.tempF) }));
   const linePath = coords.length
     ? coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(2)},${c.y.toFixed(2)}`).join(" ")
     : "";
@@ -428,6 +457,10 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
               className="dcg-canvas"
               viewBox={`0 0 ${VB_W} ${VB_H}`}
               preserveAspectRatio="none"
+              onPointerDown={onCanvasPointerDown}
+              onPointerMove={onCanvasPointerMove}
+              onPointerUp={onCanvasPointerUp}
+              onPointerCancel={onCanvasPointerUp}
               onDoubleClick={onCanvasDoubleClick}
             >
               <defs>
@@ -451,23 +484,22 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
               {areaPath && <path className="dcg-area" d={areaPath} fill="url(#dcgFill)" />}
               {linePath && <path className="dcg-line" d={linePath} />}
 
+              {/* Nodes are painted only — the <svg> owns all pointer handling. */}
               {coords.map((c, i) => (
-                <circle
-                  key={i}
-                  className={
-                    "dcg-node" +
-                    (i === selected ? " dcg-node-sel" : "") +
-                    (violatedRows.has(i) ? " dcg-node-warn" : "") +
-                    (disabled ? " dcg-node-disabled" : "")
-                  }
-                  cx={c.x}
-                  cy={c.y}
-                  r={i === selected ? 6 : 5}
-                  onPointerDown={onNodeDown(i)}
-                  onPointerMove={onNodeMove}
-                  onPointerUp={onNodeUp}
-                  onPointerCancel={onNodeUp}
-                />
+                <g key={i} className="dcg-node-g">
+                  {i === selected && <circle className="dcg-node-halo" cx={c.x} cy={c.y} r={13} />}
+                  <circle
+                    className={
+                      "dcg-node" +
+                      (i === selected ? " dcg-node-sel" : "") +
+                      (violatedRows.has(i) ? " dcg-node-warn" : "") +
+                      (disabled ? " dcg-node-disabled" : "")
+                    }
+                    cx={c.x}
+                    cy={c.y}
+                    r={i === selected ? 7 : 6}
+                  />
+                </g>
               ))}
             </svg>
           </div>
