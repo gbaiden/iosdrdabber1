@@ -6,7 +6,7 @@ const STORAGE_KEY = "switch2_device_curve";
 
 const MIN_TEMP_F = 250;
 const MAX_TEMP_F = 650;
-const MAX_TIME = 90;   // seconds shown on the X axis
+const MAX_TIME = 90;   // device caps a curve point at 90s
 const MIN_SEG = 1;     // minimum seconds between adjacent points
 const MAX_POINTS = 6;  // device stores 6 curve slots (ba = 1-3, bb = 4-6)
 
@@ -15,59 +15,63 @@ const MAX_POINTS = 6;  // device stores 6 curve slots (ba = 1-3, bb = 4-6)
 const MAX_RISE_RATE = 10;
 const MAX_FALL_RATE = 3;
 
+/* ---------------------------------------------------------------------------
+ * TIME MODEL
+ *
+ * timeSecs on a curve point is an ABSOLUTE position on the session clock, not
+ * the duration of a segment. Point 1 sits at 0, and each later point says
+ * "be at this temperature when the clock reads N seconds".
+ *
+ * This was ambiguous for a while — the old DEFAULT_POINTS ({400,15},{450,15})
+ * read like durations, which is what made it look that way. It isn't: a real
+ * curve off the device reads [500°F@0, 485°F@8, 485°F@90], which is only
+ * coherent as absolute times, and validateCurve() in profileCodec has always
+ * done its rate math the same way. The old defaults were simply wrong (as
+ * absolute times they describe an instant 50°F jump at t=15).
+ *
+ * So the graph's X axis IS timeSecs, with no conversion. normalize() enforces
+ * the invariants everything else relies on: point 1 at 0, strictly increasing,
+ * in range.
+ * ------------------------------------------------------------------------- */
+
 const DEFAULT_POINTS: DeviceCurvePoint[] = [
-  { tempF: 400, timeSecs: 15 },
+  { tempF: 400, timeSecs: 0 },
   { tempF: 450, timeSecs: 15 },
 ];
 
-/* ---------------------------------------------------------------------------
- * TIME MODEL — read this before changing anything time-related.
- *
- * The wire format carries ONE seconds byte per curve point. It is ambiguous
- * whether the device reads that as an absolute clock position ("be at 450°F
- * when t = 15s") or as a segment duration ("spend 15s getting to 450°F").
- * The codebase historically assumed both: DEFAULT_POINTS only makes sense as
- * durations, while validateCurve() does its rate math as if they're absolute.
- *
- * This editor stays deliberately agnostic. It never changes the meaning of the
- * bytes that go out — it only derives a display clock for the graph:
- *
- *     clock[0] = 0
- *     clock[i] = timeSecs[0] + ... + timeSecs[i-1]
- *
- * So point 1 is anchored at t = 0, and each point's own timeSecs is the length
- * of the segment leading AWAY from it. Consequence: the LAST point's timeSecs
- * has no segment after it, so dragging can't set it. It's surfaced as the
- * "hold" field on the last row instead, and is otherwise passed through
- * untouched.
- *
- * If hardware testing ever proves the absolute reading, toClocks() and
- * fromClocks() below are the only two functions that need to change.
- * ------------------------------------------------------------------------- */
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-function toClocks(pts: DeviceCurvePoint[]): number[] {
-  const out: number[] = [];
-  let acc = 0;
-  for (let i = 0; i < pts.length; i++) {
-    out.push(acc);
-    acc += pts[i].timeSecs;
+/**
+ * Force a curve into the shape the editor assumes: temps in range, point 1 at
+ * t=0, times strictly increasing by at least MIN_SEG, nothing past MAX_TIME.
+ * Applied to data arriving from localStorage or the device — not to live edits,
+ * which maintain these invariants themselves.
+ */
+function normalize(pts: DeviceCurvePoint[]): DeviceCurvePoint[] {
+  const out: DeviceCurvePoint[] = [];
+  for (let i = 0; i < pts.length && out.length < MAX_POINTS; i++) {
+    const tempF = clamp(Math.round(pts[i].tempF), MIN_TEMP_F, MAX_TEMP_F);
+    let t = clamp(Math.round(pts[i].timeSecs), 0, MAX_TIME);
+    if (out.length === 0) t = 0;
+    else {
+      const min = out[out.length - 1].timeSecs + MIN_SEG;
+      if (t < min) t = min;
+      if (t > MAX_TIME) break; // no room left on the clock
+    }
+    out.push({ tempF, timeSecs: t });
   }
-  return out;
+  return out.length ? out : DEFAULT_POINTS;
 }
 
-function fromClocks(clocks: number[], temps: number[], tailHold: number): DeviceCurvePoint[] {
-  const n = clocks.length;
-  return clocks.map((c, i) => ({
-    tempF: Math.round(temps[i]),
-    timeSecs: i < n - 1
-      ? Math.max(0, Math.min(MAX_TIME, Math.round(clocks[i + 1] - c)))
-      : Math.max(0, Math.min(MAX_TIME, Math.round(tailHold))),
+const clocksOf = (pts: DeviceCurvePoint[]) => pts.map(p => p.timeSecs);
+
+const buildPoints = (clocks: number[], temps: number[]): DeviceCurvePoint[] =>
+  clocks.map((c, i) => ({
+    tempF: clamp(Math.round(temps[i]), MIN_TEMP_F, MAX_TEMP_F),
+    timeSecs: clamp(Math.round(c), 0, MAX_TIME),
   }));
-}
 
-const tailOf = (pts: DeviceCurvePoint[]) => pts.length ? pts[pts.length - 1].timeSecs : 0;
-
-/* --- graph geometry (viewBox units) --------------------------------------- */
+/* --- graph geometry -------------------------------------------------------- */
 
 const VB_W = 320;
 const VB_H = 168;
@@ -76,9 +80,21 @@ const PLOT_W = VB_W - PAD.l - PAD.r;
 const PLOT_H = VB_H - PAD.t - PAD.b;
 const TEMP_SPAN = MAX_TEMP_F - MIN_TEMP_F;
 
-const xFor = (t: number) => PAD.l + (t / MAX_TIME) * PLOT_W;
+/**
+ * The X axis rescales to the curve so a short curve still fills the width.
+ * Snapping to a fixed ladder (rather than tracking the last point exactly)
+ * means the axis changes in occasional discrete jumps instead of sliding
+ * around continuously while you drag.
+ */
+const AXIS_STEPS = [10, 15, 20, 30, 45, 60, 90];
+function niceAxisMax(lastClock: number): number {
+  for (const s of AXIS_STEPS) if (lastClock <= s) return s;
+  return MAX_TIME;
+}
+
+const xFor = (t: number, axisMax: number) => PAD.l + (t / axisMax) * PLOT_W;
+const tFor = (x: number, axisMax: number) => ((x - PAD.l) / PLOT_W) * axisMax;
 const yFor = (f: number) => PAD.t + (1 - (f - MIN_TEMP_F) / TEMP_SPAN) * PLOT_H;
-const tFor = (x: number) => ((x - PAD.l) / PLOT_W) * MAX_TIME;
 const fFor = (y: number) => MAX_TEMP_F - ((y - PAD.t) / PLOT_H) * TEMP_SPAN;
 
 /* --- rate-of-change clamping ---------------------------------------------- */
@@ -115,8 +131,6 @@ function boundsFor(temps: number[], clocks: number[], i: number, tAt: number): B
   return { tLo: Math.max(0, tLo), tHi: Math.min(MAX_TIME, tHi), fLo, fHi };
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
 interface TransitionViolation {
   fromIdx: number;
   rate: number;
@@ -152,7 +166,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed: DeviceCurvePoint[] = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 1) return parsed;
+        if (Array.isArray(parsed) && parsed.length >= 1) return normalize(parsed);
       }
     } catch { /* ignore */ }
     return DEFAULT_POINTS;
@@ -171,7 +185,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   }
   useEffect(() => {
     if (!userEdited.current && deviceCurve && deviceCurve.length >= 1) {
-      setPoints(deviceCurve);
+      setPoints(normalize(deviceCurve));
       setSelected(0);
     }
   }, [deviceCurve]);
@@ -180,7 +194,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(points)); } catch { /* ignore */ }
   }, [points]);
 
-  const clocks = toClocks(points);
+  const clocks = clocksOf(points);
   const temps = points.map(p => p.tempF);
   const lastIdx = points.length - 1;
 
@@ -188,6 +202,19 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const unitLabel = useCelsius ? "°C" : "°F";
   const tempMinInput = useCelsius ? fToC(MIN_TEMP_F) : MIN_TEMP_F;
   const tempMaxInput = useCelsius ? fToC(MAX_TEMP_F) : MAX_TEMP_F;
+
+  /* --- axis scaling ------------------------------------------------------- */
+
+  // Frozen at pointerdown so the coordinate mapping can't shift underneath a
+  // drag. It may still GROW mid-drag (never shrink) so the last point can be
+  // pulled out to 90s without hitting an invisible wall at the old axis max.
+  const [dragging, setDragging] = useState(false);
+  const frozenAxis = useRef(MAX_TIME);
+  const fittedAxis = niceAxisMax(clocks[lastIdx] ?? 0);
+  const axisMax = dragging ? Math.max(frozenAxis.current, fittedAxis) : fittedAxis;
+
+  const X = useCallback((t: number) => xFor(t, axisMax), [axisMax]);
+  const T = useCallback((x: number) => tFor(x, axisMax), [axisMax]);
 
   /* --- mutations ---------------------------------------------------------- */
 
@@ -211,22 +238,21 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
   const moveTo = useCallback((i: number, vx: number, vy: number) => {
     commit(prev => {
-      const cl = toClocks(prev);
+      const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
-      const tail = tailOf(prev);
 
       // 1. clamp time (point 1 is hard-anchored at t = 0)
       const b0 = boundsFor(tp, cl, i, cl[i]);
-      const t = i === 0 ? 0 : clamp(Math.round(tFor(vx)), b0.tLo, b0.tHi);
+      const t = i === 0 ? 0 : clamp(Math.round(T(vx)), b0.tLo, b0.tHi);
       cl[i] = t;
 
       // 2. clamp temp against the ramp-rate envelope at the NEW time
       const b = boundsFor(tp, cl, i, t);
       tp[i] = clamp(Math.round(fFor(vy)), b.fLo, b.fHi);
 
-      return fromClocks(cl, tp, tail);
+      return buildPoints(cl, tp);
     });
-  }, [commit]);
+  }, [commit, T]);
 
   const onNodeDown = (i: number) => (e: React.PointerEvent<SVGCircleElement>) => {
     if (disabled) return;
@@ -234,6 +260,8 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     dragRef.current = i;
+    frozenAxis.current = fittedAxis;
+    setDragging(true);
     setSelected(i);
   };
 
@@ -249,17 +277,17 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     if (dragRef.current == null) return;
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     dragRef.current = null;
+    setDragging(false); // axis re-fits to the curve now the drag is done
   };
 
   const insertAt = useCallback((idx: number, clock: number, tempF: number) => {
     commit(prev => {
       if (prev.length >= MAX_POINTS) return prev;
-      const cl = toClocks(prev);
+      const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
-      const tail = tailOf(prev);
       cl.splice(idx, 0, Math.round(clock));
       tp.splice(idx, 0, Math.round(tempF));
-      return fromClocks(cl, tp, tail);
+      return buildPoints(cl, tp);
     });
     setSelected(idx);
   }, [commit]);
@@ -288,7 +316,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const onCanvasDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (disabled || points.length >= MAX_POINTS) return;
     const { x, y } = toVB(e.clientX, e.clientY);
-    const t = clamp(Math.round(tFor(x)), MIN_SEG, MAX_TIME);
+    const t = clamp(Math.round(T(x)), MIN_SEG, MAX_TIME);
     let idx = points.length;
     for (let i = 0; i < points.length; i++) {
       if (t < clocks[i]) { idx = i; break; }
@@ -303,12 +331,11 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const removePoint = useCallback((i: number) => {
     if (i === 0 || points.length <= 2) return;
     commit(prev => {
-      const cl = toClocks(prev);
+      const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
-      const tail = tailOf(prev);
       cl.splice(i, 1);
       tp.splice(i, 1);
-      return fromClocks(cl, tp, tail);
+      return buildPoints(cl, tp);
     });
     setSelected(s => (s >= i && s > 0 ? s - 1 : s));
   }, [commit, points.length]);
@@ -316,8 +343,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   // Inline numeric editing on the selected row
   const [rawTemp, setRawTemp] = useState<string | null>(null);
   const [rawTime, setRawTime] = useState<string | null>(null);
-  const [rawHold, setRawHold] = useState<string | null>(null);
-  useEffect(() => { setRawTemp(null); setRawTime(null); setRawHold(null); }, [selected]);
+  useEffect(() => { setRawTemp(null); setRawTime(null); }, [selected]);
 
   const commitTemp = (i: number, val: string) => {
     setRawTemp(null);
@@ -325,11 +351,11 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     if (isNaN(v)) return;
     const asF = useCelsius ? cToF(v) : v;
     commit(prev => {
-      const cl = toClocks(prev);
+      const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
       const b = boundsFor(tp, cl, i, cl[i]);
       tp[i] = clamp(asF, b.fLo, b.fHi);
-      return fromClocks(cl, tp, tailOf(prev));
+      return buildPoints(cl, tp);
     });
   };
 
@@ -338,22 +364,15 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     const v = parseInt(val, 10);
     if (isNaN(v) || i === 0) return;
     commit(prev => {
-      const cl = toClocks(prev);
+      const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
       const b = boundsFor(tp, cl, i, cl[i]);
       const t = clamp(v, b.tLo, b.tHi);
       cl[i] = t;
       const b2 = boundsFor(tp, cl, i, t);
       tp[i] = clamp(tp[i], b2.fLo, b2.fHi);
-      return fromClocks(cl, tp, tailOf(prev));
+      return buildPoints(cl, tp);
     });
-  };
-
-  const commitHold = (val: string) => {
-    setRawHold(null);
-    const v = parseInt(val, 10);
-    if (isNaN(v)) return;
-    commit(prev => fromClocks(toClocks(prev), prev.map(p => p.tempF), clamp(v, 0, MAX_TIME)));
   };
 
   /* --- violations (only reachable via device-loaded curves) ---------------- */
@@ -380,7 +399,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   /* --- paths -------------------------------------------------------------- */
 
   const baseY = PAD.t + PLOT_H;
-  const coords = points.map((p, i) => ({ x: xFor(clocks[i]), y: yFor(p.tempF) }));
+  const coords = points.map((p, i) => ({ x: X(clocks[i]), y: yFor(p.tempF) }));
   const linePath = coords.length
     ? coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(2)},${c.y.toFixed(2)}`).join(" ")
     : "";
@@ -388,7 +407,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     ? `${linePath} L${coords[coords.length - 1].x.toFixed(2)},${baseY} L${coords[0].x.toFixed(2)},${baseY} Z`
     : "";
 
-  const gridX = [0, 15, 30, 45, 60, 75, 90];
+  const gridCols = 6;
   const gridY = [250, 350, 450, 550, 650];
 
   const timeLabel = (i: number) => (i === 0 ? "Start" : `${clocks[i]}s`);
@@ -402,6 +421,8 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
       {!collapsed && (
         <>
+          <div className="dcg-axis-label">Plot max: {axisMax}s</div>
+
           <div className="dcg-canvas-wrap">
             <svg
               ref={svgRef}
@@ -417,12 +438,10 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                 </linearGradient>
               </defs>
 
-              {gridX.map(t => (
-                <line
-                  key={`gx${t}`} className="dcg-grid"
-                  x1={xFor(t)} y1={PAD.t} x2={xFor(t)} y2={baseY}
-                />
-              ))}
+              {Array.from({ length: gridCols + 1 }, (_, k) => {
+                const gx = PAD.l + (k / gridCols) * PLOT_W;
+                return <line key={`gx${k}`} className="dcg-grid" x1={gx} y1={PAD.t} x2={gx} y2={baseY} />;
+              })}
               {gridY.map(f => (
                 <line
                   key={`gy${f}`} className="dcg-grid"
@@ -501,20 +520,6 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                         />
                       </label>
-                      {i === lastIdx && (
-                        <label className="dcg-edit-field">
-                          <span>Hold (s)</span>
-                          <input
-                            type="number" inputMode="numeric"
-                            min={0} max={MAX_TIME}
-                            disabled={disabled}
-                            value={rawHold ?? pt.timeSecs}
-                            onChange={e => setRawHold(e.target.value)}
-                            onBlur={e => commitHold(e.target.value)}
-                            onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                          />
-                        </label>
-                      )}
                     </div>
                   )}
                 </div>

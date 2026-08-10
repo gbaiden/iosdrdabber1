@@ -67,6 +67,13 @@ The Go advertises on `000055e4-...` but the actual GATT service is `55535343-...
 
 Each curve point = 5 bytes: `[F_hi, F_lo, 0x00, C_deg, timeSecs]`.
 
+`timeSecs` is an **absolute position on the session clock**, not a segment
+duration — point 1 sits at 0 and each later point means "be at this temp when
+the clock reads N". Confirmed against a real device curve (`500°F@0, 485°F@8,
+485°F@90`), which is incoherent read as durations. `validateCurve()` has always
+assumed this; the old `DEFAULT_POINTS` of `{400,15},{450,15}` did not, and was
+simply wrong (as absolute times it describes an instant 50°F jump at t=15).
+
 Profile writes (b3/b5/b7) must target a specific profile (1-5). b9 targets the active profile.
 
 ### Settings in b9 Byte Layout
