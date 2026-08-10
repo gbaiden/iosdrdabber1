@@ -205,13 +205,13 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
   /* --- axis scaling ------------------------------------------------------- */
 
-  // Frozen at pointerdown so the coordinate mapping can't shift underneath a
-  // drag. It may still GROW mid-drag (never shrink) so the last point can be
-  // pulled out to 90s without hitting an invisible wall at the old axis max.
-  const [dragging, setDragging] = useState(false);
-  const frozenAxis = useRef(MAX_TIME);
+  // Frozen at pointerdown (null when not dragging) so the coordinate mapping
+  // can't shift underneath a drag. It may still GROW mid-drag, never shrink,
+  // so the last point can be pulled out to 90s without hitting an invisible
+  // wall at the axis max it had when the drag started.
+  const [frozenAxis, setFrozenAxis] = useState<number | null>(null);
   const fittedAxis = niceAxisMax(clocks[lastIdx] ?? 0);
-  const axisMax = dragging ? Math.max(frozenAxis.current, fittedAxis) : fittedAxis;
+  const axisMax = frozenAxis == null ? fittedAxis : Math.max(frozenAxis, fittedAxis);
 
   const X = useCallback((t: number) => xFor(t, axisMax), [axisMax]);
   const T = useCallback((x: number) => tFor(x, axisMax), [axisMax]);
@@ -260,8 +260,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     dragRef.current = i;
-    frozenAxis.current = fittedAxis;
-    setDragging(true);
+    setFrozenAxis(fittedAxis);
     setSelected(i);
   };
 
@@ -277,7 +276,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     if (dragRef.current == null) return;
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     dragRef.current = null;
-    setDragging(false); // axis re-fits to the curve now the drag is done
+    setFrozenAxis(null); // axis re-fits to the curve now the drag is done
   };
 
   const insertAt = useCallback((idx: number, clock: number, tempF: number) => {
