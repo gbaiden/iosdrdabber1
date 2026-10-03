@@ -4,6 +4,23 @@ import { validateCurve } from "../services/profileCodec";
 import { selectAllProps } from "../inputHelpers";
 
 const STORAGE_KEY = "switch2_device_curve";
+// Per-profile "lock curve shape" flags, as {"1": true, ...}. Device-local on
+// purpose: it is an editing aid, not a setting worth syncing to the account.
+const LOCK_KEY = "switch2_curve_lock";
+// Used to remember whether the panel was open. It no longer does; the key is
+// cleared on first mount so it doesn't sit in storage forever.
+const OLD_COLLAPSED_KEY = "switch2_curve_collapsed";
+
+function readLocks(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(LOCK_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch { /* ignore */ }
+  return {};
+}
 
 const MIN_TEMP_F = 250;
 const MAX_TEMP_F = 650;
@@ -102,6 +119,19 @@ function niceAxisMax(lastClock: number): number {
  */
 const GRAB_RADIUS = 26;
 
+/**
+ * Edge zoom: holding the last point against the right edge of the plot grows
+ * the time axis so the curve can keep getting longer while the point stays
+ * under your finger. Starts slow for precise nudges, then speeds up.
+ */
+const EDGE_ZONE = 15;        // viewBox units (~px) from the right edge that count as "at the edge"
+const EDGE_START_SPEED = 1;  // seconds of axis per second held, at first
+const EDGE_SLOW_FOR = 0.6;   // seconds held before it starts speeding up
+const EDGE_ACCEL = 7;        // seconds/sec added per second after that
+const EDGE_MAX_SPEED = 15;   // seconds/sec cap
+const MIN_AXIS = 10;         // never zoom in tighter than this
+const REFIT_MS = 250;        // zoom-in animation after letting go
+
 const xFor = (t: number, axisMax: number) => PAD.l + (t / axisMax) * PLOT_W;
 const tFor = (x: number, axisMax: number) => ((x - PAD.l) / PLOT_W) * axisMax;
 const yFor = (f: number) => PAD.t + (1 - (f - MIN_TEMP_F) / TEMP_SPAN) * PLOT_H;
@@ -150,6 +180,7 @@ interface TransitionViolation {
 
 interface Props {
   connectionKey: number;            // increments on each new BLE connection
+  profile: number;                  // which profile (1-5) the curve belongs to
   deviceCurve: DeviceCurvePoint[];  // curve read back from device via AA/AB
   onApply: (points: DeviceCurvePoint[]) => void;
   disabled?: boolean;
@@ -160,16 +191,53 @@ function fToC(f: number): number { return Math.round((f - 32) * 5 / 9); }
 function cToF(c: number): number { return Math.round(c * 9 / 5 + 32); }
 
 export const DeviceCurvePanel = memo(function DeviceCurvePanel({
-  connectionKey, deviceCurve, onApply, disabled, useCelsius,
+  connectionKey, profile, deviceCurve, onApply, disabled, useCelsius,
 }: Props) {
-  const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("switch2_curve_collapsed") !== "0"
-  );
-  const toggleCollapsed = useCallback(() => setCollapsed(c => {
-    const next = !c;
-    try { localStorage.setItem("switch2_curve_collapsed", next ? "1" : "0"); } catch { /* ignore */ }
-    return next;
-  }), []);
+  // Always starts closed. Whether it was open last time is deliberately not
+  // remembered any more.
+  const [collapsed, setCollapsed] = useState(true);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const scrollOnOpen = useRef(false);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed(c => {
+      if (c) scrollOnOpen.current = true;
+      return !c;
+    });
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.removeItem(OLD_COLLAPSED_KEY); } catch { /* ignore */ }
+  }, []);
+
+  // When the user opens the panel, bring the graph into view if it landed
+  // off screen. "nearest" does nothing when it's already visible; a panel
+  // taller than the viewport aligns to its top instead so the header and
+  // graph are what you see, not the buttons at the bottom.
+  useEffect(() => {
+    if (collapsed || !scrollOnOpen.current) return;
+    scrollOnOpen.current = false;
+    const id = requestAnimationFrame(() => {
+      const el = panelRef.current;
+      if (!el) return;
+      const tall = el.getBoundingClientRect().height > window.innerHeight;
+      el.scrollIntoView({ behavior: "smooth", block: tall ? "start" : "nearest" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [collapsed]);
+
+  // Lock curve shape, remembered per profile. While locked, moving any point
+  // moves the whole curve up or down by the same amount; times never change.
+  const [locks, setLocks] = useState<Record<string, boolean>>(readLocks);
+  const locked = !!locks[String(profile)];
+  const toggleLock = useCallback(() => {
+    setLocks(prev => {
+      const next = { ...prev, [String(profile)]: !prev[String(profile)] };
+      if (!next[String(profile)]) delete next[String(profile)];
+      try { localStorage.setItem(LOCK_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, [profile]);
 
   const [points, setPoints] = useState<DeviceCurvePoint[]>(() => {
     try {
@@ -184,19 +252,42 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
   const [selected, setSelected] = useState(0);
 
-  // Track whether the user has manually edited the curve this connection.
-  // While false, keep syncing from device so we pick up both the AA (pts 1-3)
-  // and the AB (pts 4-6) packets that arrive separately on connect.
+  // Axis length the user left the plot at after an edge zoom. Kept exactly
+  // as they left it; dropped when the curve is replaced from outside.
+  const [userAxis, setUserAxis] = useState<number | null>(null);
+
+  // Track whether the user has manually edited the curve. While false, keep
+  // syncing from device so we pick up both the AA (pts 1-3) and the AB (pts
+  // 4-6) packets, which arrive as separate notifications on connect.
   const userEdited = useRef(false);
-  const prevConnectionKey = useRef(connectionKey);
-  if (connectionKey !== prevConnectionKey.current) {
-    prevConnectionKey.current = connectionKey;
+
+  // Reset on a new connection AND on a profile change. Profile used to be
+  // missing from this, which meant that once you edited profile 4's curve,
+  // switching to profile 5 left userEdited true, the sync effect below
+  // returned early, and the editor went on showing profile 4's points for the
+  // rest of the connection. Editing then wrote them onto profile 5.
+  const curveOwner = `${connectionKey}:${profile}`;
+  const [prevOwner, setPrevOwner] = useState(curveOwner);
+  if (curveOwner !== prevOwner) {
+    // Adjusting state during render rather than in an effect, so the new
+    // profile never paints with the old profile's curve first.
+    setPrevOwner(curveOwner);
     userEdited.current = false;
+    // An empty curve means this profile has no points stored yet. Falling
+    // through would leave the previous profile's shape on screen, which reads
+    // as "profile 5 looks like that" rather than "profile 5 is empty".
+    setPoints(deviceCurve && deviceCurve.length >= 1
+      ? normalize(deviceCurve)
+      : DEFAULT_POINTS);
+    setSelected(0);
+    setUserAxis(null);
   }
+
   useEffect(() => {
     if (!userEdited.current && deviceCurve && deviceCurve.length >= 1) {
       setPoints(normalize(deviceCurve));
       setSelected(0);
+      setUserAxis(null);
     }
   }, [deviceCurve]);
 
@@ -214,12 +305,18 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   /* --- axis scaling ------------------------------------------------------- */
 
   // Frozen at pointerdown (null when not dragging) so the coordinate mapping
-  // can't shift underneath a drag. It may still GROW mid-drag, never shrink,
-  // so the last point can be pulled out to 90s without hitting an invisible
-  // wall at the axis max it had when the drag started.
+  // can't shift underneath a drag. The ONLY thing that changes it mid-drag is
+  // the edge zoom, which grows it smoothly while the finger holds the last
+  // point at the right edge. It used to jump to the next ladder step instead
+  // (45 -> 60), which threw the point back across the plot.
   const [frozenAxis, setFrozenAxis] = useState<number | null>(null);
-  const fittedAxis = niceAxisMax(clocks[lastIdx] ?? 0);
-  const axisMax = frozenAxis == null ? fittedAxis : Math.max(frozenAxis, fittedAxis);
+  const lastClock = clocks[lastIdx] ?? 0;
+  const fittedAxis = userAxis != null && userAxis >= lastClock && userAxis <= MAX_TIME
+    ? userAxis
+    : niceAxisMax(lastClock);
+  const axisMax = frozenAxis ?? fittedAxis;
+  // Mirror for the edge-zoom animation loop, which can't wait for a render.
+  const axisRef = useRef(axisMax);
 
   const X = useCallback((t: number) => xFor(t, axisMax), [axisMax]);
   const T = useCallback((x: number) => tFor(x, axisMax), [axisMax]);
@@ -244,8 +341,84 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     setPoints(fn);
   }, []);
 
+  /**
+   * Locked-mode edit: put point `i` at `targetF` by moving EVERY point by the
+   * same amount. The move stops at the temp limits rather than squashing the
+   * curve against them, and since every gap between points is unchanged the
+   * ramp rates can't change either.
+   */
+  const shiftTo = (prev: DeviceCurvePoint[], i: number, targetF: number): DeviceCurvePoint[] => {
+    const tp = prev.map(p => p.tempF);
+    const lo = Math.min(...tp);
+    const hi = Math.max(...tp);
+    const d = clamp(Math.round(targetF) - tp[i], MIN_TEMP_F - lo, MAX_TEMP_F - hi);
+    if (d === 0) return prev;
+    return prev.map(p => ({ ...p, tempF: p.tempF + d }));
+  };
+
+  /**
+   * Locked-mode time edit: scale every point's time so the last point lands
+   * on `targetT`. Point 1 stays at 0 and temps never change. Always computed
+   * from `base` (the curve as it was when the drag started) so rounding
+   * doesn't build up while you drag back and forth.
+   *
+   * Squishing makes each segment steeper, so the target is walked back toward
+   * the original length until the result is legal: at least MIN_SEG between
+   * points, and no segment faster than the heater can go. A segment that was
+   * already over the limit (a curve read off the rig) is allowed to stay as
+   * bad as it was, but not get worse.
+   */
+  const stretchTo = (base: DeviceCurvePoint[], targetT: number): DeviceCurvePoint[] => {
+    const last = base.length - 1;
+    const baseLen = base[last]?.timeSecs ?? 0;
+    if (last < 1 || baseLen <= 0) return base;
+
+    const rateOf = (a: DeviceCurvePoint, b: DeviceCurvePoint) => {
+      const dt = b.timeSecs - a.timeSecs;
+      return dt > 0 ? (b.tempF - a.tempF) / dt : Infinity;
+    };
+    const scaled = (len: number): DeviceCurvePoint[] | null => {
+      const out = base.map(p => ({ ...p, timeSecs: Math.round(p.timeSecs * len / baseLen) }));
+      out[last].timeSecs = len;
+      for (let k = 1; k <= last; k++) {
+        if (out[k].timeSecs - out[k - 1].timeSecs < MIN_SEG) return null;
+        const r = rateOf(out[k - 1], out[k]);
+        const was = rateOf(base[k - 1], base[k]);
+        if (r > 0 && r > MAX_RISE_RATE && r > was + 1e-9) return null;
+        if (r < 0 && -r > MAX_FALL_RATE && r < was - 1e-9) return null;
+      }
+      return out;
+    };
+
+    // The legal range is found by walking OUT from the starting length and
+    // stopping at the first bad one, not by walking back from the target.
+    // Rounding makes legality patchy near the limit (31 ok, 32 not, 33 ok),
+    // and walking back from the finger landed on a different "limit"
+    // depending on how far past it you were, which read as jumping.
+    let lo = baseLen;
+    while (lo - 1 >= 1 && scaled(lo - 1)) lo--;
+    let hi = baseLen;
+    while (hi + 1 <= MAX_TIME && scaled(hi + 1)) hi++;
+
+    const len = clamp(Math.round(targetT), lo, hi);
+    return len === baseLen ? base : (scaled(len) ?? base);
+  };
+
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const dragRef = useRef<{ i: number; dx: number; dy: number } | null>(null);
+  // mode is only used while locked on the last point: it starts null and is
+  // decided by which way the finger first moves (B: stretch OR shift, never
+  // both). base is the curve as it was at pointerdown, for stretchTo.
+  const dragRef = useRef<{
+    i: number; dx: number; dy: number;
+    sx: number; sy: number;
+    mode: null | "shift" | "stretch";
+    base: DeviceCurvePoint[];
+    fx: number; fy: number;   // latest finger position, for the edge-zoom loop
+    hold: number;             // seconds held at the edge in a row
+    lastT: number;            // previous animation frame time
+    grew: boolean;            // the edge zoom changed the axis this drag
+  } | null>(null);
+  const edgeRaf = useRef<number | null>(null);
 
   // Belt and braces against the page scrolling out from under a drag.
   // `touch-action: none` on .dcg-canvas is the primary defence, but React
@@ -271,14 +444,18 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     };
   }, []);
 
-  const moveTo = useCallback((i: number, vx: number, vy: number) => {
+  const moveTo = useCallback((i: number, vx: number, vy: number, ax: number) => {
+    if (locked) {
+      commit(prev => shiftTo(prev, i, fFor(vy)));
+      return;
+    }
     commit(prev => {
       const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
 
       // 1. clamp time (point 1 is hard-anchored at t = 0)
       const b0 = boundsFor(tp, cl, i, cl[i]);
-      const t = i === 0 ? 0 : clamp(Math.round(T(vx)), b0.tLo, b0.tHi);
+      const t = i === 0 ? 0 : clamp(Math.round(tFor(vx, ax)), b0.tLo, b0.tHi);
       cl[i] = t;
 
       // 2. clamp temp against the ramp-rate envelope at the NEW time
@@ -287,7 +464,54 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
       return buildPoints(cl, tp);
     });
-  }, [commit, T]);
+  }, [commit, locked]);
+
+  /** Puts the dragged point wherever the finger is, at the current axis. */
+  const applyDrag = (g: NonNullable<typeof dragRef.current>) => {
+    const ax = axisRef.current;
+    // Never past the plot edge: going further is what the edge zoom is for.
+    const vx = Math.min(g.fx + g.dx, PAD.l + PLOT_W);
+    if (g.mode === "stretch") {
+      const base = g.base;
+      const t = tFor(vx, ax);
+      commit(() => stretchTo(base, t));
+      return;
+    }
+    moveTo(g.i, vx, g.fy + g.dy, ax);
+  };
+
+  /** One animation frame of the edge zoom. Runs for the whole drag. */
+  const edgeTick = (now: number) => {
+    const g = dragRef.current;
+    if (!g) { edgeRaf.current = null; return; }
+    const dt = g.lastT ? Math.min(0.1, (now - g.lastT) / 1000) : 0;
+    g.lastT = now;
+
+    const lastPoint = g.i === lastIdx && g.i > 0;
+    const zooms = lastPoint && (!locked || g.mode === "stretch");
+    const atEdge = g.fx + g.dx >= PAD.l + PLOT_W - EDGE_ZONE;
+
+    if (zooms && atEdge && axisRef.current < MAX_TIME) {
+      g.hold += dt;
+      const speed = g.hold < EDGE_SLOW_FOR
+        ? EDGE_START_SPEED
+        : Math.min(EDGE_MAX_SPEED, EDGE_START_SPEED + EDGE_ACCEL * (g.hold - EDGE_SLOW_FOR));
+      axisRef.current = Math.min(MAX_TIME, axisRef.current + speed * dt);
+      g.grew = true;
+      setFrozenAxis(axisRef.current);
+      applyDrag(g);
+    } else {
+      g.hold = 0;
+    }
+    edgeRaf.current = requestAnimationFrame(t => edgeTickRef.current(t));
+  };
+  // The loop always calls the latest edgeTick, so it sees current points,
+  // lock state and handlers rather than the ones from when the drag began.
+  const edgeTickRef = useRef(edgeTick);
+  useEffect(() => { edgeTickRef.current = edgeTick; });
+  useEffect(() => () => {
+    if (edgeRaf.current != null) cancelAnimationFrame(edgeRaf.current);
+  }, []);
 
   // Pointer handling lives on the <svg>, not on each <circle>. Hit-testing by
   // nearest node means you only have to press NEAR a dot to grab it, which is
@@ -301,9 +525,43 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     // Remember where the press landed relative to the node so grabbing from
     // 20px away doesn't teleport the point under your finger.
-    dragRef.current = { i, dx: coords[i].x - x, dy: coords[i].y - y };
-    setFrozenAxis(fittedAxis);
+    dragRef.current = {
+      i, dx: coords[i].x - x, dy: coords[i].y - y, sx: x, sy: y,
+      mode: null, base: points,
+      fx: x, fy: y, hold: 0, lastT: 0, grew: false,
+    };
+    axisRef.current = axisMax;
+    setFrozenAxis(axisMax);
     setSelected(i);
+    if (edgeRaf.current != null) cancelAnimationFrame(edgeRaf.current);
+    edgeRaf.current = requestAnimationFrame(t => edgeTickRef.current(t));
+  };
+
+  /** Smoothly moves the axis from where it is to `target`, then leaves it there. */
+  const animateAxisTo = (target: number) => {
+    const from = axisRef.current;
+    if (Math.abs(from - target) < 0.5) {
+      setUserAxis(target);
+      setFrozenAxis(null);
+      return;
+    }
+    let start = 0;
+    const step = (now: number) => {
+      if (dragRef.current) { edgeRaf.current = null; return; } // a new drag took over
+      if (!start) start = now;
+      const k = Math.min(1, (now - start) / REFIT_MS);
+      const eased = 1 - (1 - k) * (1 - k);
+      axisRef.current = from + (target - from) * eased;
+      if (k < 1) {
+        setFrozenAxis(axisRef.current);
+        edgeRaf.current = requestAnimationFrame(step);
+      } else {
+        edgeRaf.current = null;
+        setUserAxis(target);
+        setFrozenAxis(null);
+      }
+    };
+    edgeRaf.current = requestAnimationFrame(step);
   };
 
   const onCanvasPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -311,17 +569,39 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     if (!g) return;
     e.preventDefault();
     const { x, y } = toVB(e.clientX, e.clientY);
-    moveTo(g.i, x + g.dx, y + g.dy);
+    g.fx = x;
+    g.fy = y;
+    if (locked && g.i === lastIdx && g.i > 0 && !g.mode) {
+      const mx = x - g.sx;
+      const my = y - g.sy;
+      if (Math.hypot(mx, my) < 4) return; // not sure which way yet
+      g.mode = Math.abs(mx) > Math.abs(my) ? "stretch" : "shift";
+    }
+    applyDrag(g);
   };
 
   const onCanvasPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!dragRef.current) return;
+    const g = dragRef.current;
+    if (!g) return;
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     dragRef.current = null;
-    setFrozenAxis(null); // axis re-fits to the curve now the drag is done
+    if (edgeRaf.current != null) { cancelAnimationFrame(edgeRaf.current); edgeRaf.current = null; }
+    // Letting go of the last point fits the plot to it, so the point ends up
+    // at the right edge: after an edge zoom that's exactly where it already
+    // is, and after dragging it back the plot zooms back in to match.
+    // Shifting a locked curve up/down doesn't change its length, so it
+    // doesn't refit.
+    const lengthDrag = g.i === lastIdx && g.i > 0 && (!locked || g.mode === "stretch");
+    if (lengthDrag) {
+      animateAxisTo(Math.max(MIN_AXIS, Math.min(MAX_TIME, clocks[lastIdx])));
+      return;
+    }
+    if (g.grew) setUserAxis(Math.round(axisRef.current));
+    setFrozenAxis(null);
   };
 
   const insertAt = useCallback((idx: number, clock: number, tempF: number) => {
+    if (locked) return;
     commit(prev => {
       if (prev.length >= MAX_POINTS) return prev;
       const cl = clocksOf(prev);
@@ -331,11 +611,11 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
       return buildPoints(cl, tp);
     });
     setSelected(idx);
-  }, [commit]);
+  }, [commit, locked]);
 
   /** Drop a new point into the widest gap (including the tail out to MAX_TIME). */
   const addPoint = useCallback(() => {
-    if (disabled || points.length >= MAX_POINTS) return;
+    if (disabled || locked || points.length >= MAX_POINTS) return;
     let bestIdx = lastIdx;
     let bestGap = MAX_TIME - clocks[lastIdx];
     for (let i = 0; i < lastIdx; i++) {
@@ -351,11 +631,11 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
       const frac = (t - clocks[bestIdx]) / bestGap;
       insertAt(bestIdx + 1, t, temps[bestIdx] + (temps[bestIdx + 1] - temps[bestIdx]) * frac);
     }
-  }, [disabled, points.length, lastIdx, clocks, temps, insertAt]);
+  }, [disabled, locked, points.length, lastIdx, clocks, temps, insertAt]);
 
   /** Double-click on empty canvas inserts a point there. */
   const onCanvasDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (disabled || points.length >= MAX_POINTS) return;
+    if (disabled || locked || points.length >= MAX_POINTS) return;
     const { x, y } = toVB(e.clientX, e.clientY);
     if (nearestNode(x, y) >= 0) return; // double-tapping an existing node isn't "add here"
     const t = clamp(Math.round(T(x)), MIN_SEG, MAX_TIME);
@@ -371,7 +651,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   };
 
   const removePoint = useCallback((i: number) => {
-    if (i === 0 || points.length <= 2) return;
+    if (locked || i === 0 || points.length <= 2) return;
     commit(prev => {
       const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
@@ -380,7 +660,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
       return buildPoints(cl, tp);
     });
     setSelected(s => (s >= i && s > 0 ? s - 1 : s));
-  }, [commit, points.length]);
+  }, [commit, locked, points.length]);
 
   // Inline numeric editing on the selected row
   const [rawTemp, setRawTemp] = useState<string | null>(null);
@@ -392,6 +672,10 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     const v = parseInt(val, 10);
     if (isNaN(v)) return;
     const asF = useCelsius ? cToF(v) : v;
+    if (locked) {
+      commit(prev => shiftTo(prev, i, asF));
+      return;
+    }
     commit(prev => {
       const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
@@ -405,6 +689,11 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     setRawTime(null);
     const v = parseInt(val, 10);
     if (isNaN(v) || i === 0) return;
+    if (locked) {
+      if (i !== lastIdx) return;
+      commit(prev => stretchTo(prev, v));
+      return;
+    }
     commit(prev => {
       const cl = clocksOf(prev);
       const tp = prev.map(p => p.tempF);
@@ -454,7 +743,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   const timeLabel = (i: number) => (i === 0 ? "Start" : `${clocks[i]}s`);
 
   return (
-    <div className={`device-curve-panel${collapsed ? " device-curve-collapsed" : ""}`}>
+    <div ref={panelRef} className={`device-curve-panel${collapsed ? " device-curve-collapsed" : ""}`}>
       <button className="device-curve-header device-curve-toggle" onClick={toggleCollapsed}>
         <span className="device-curve-title">Custom Curve</span>
         <span className="device-curve-chevron">{collapsed ? "›" : "⌄"}</span>
@@ -462,7 +751,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
       {!collapsed && (
         <>
-          <div className="dcg-axis-label">Plot max: {axisMax}s</div>
+          <div className="dcg-axis-label">Plot max: {Math.round(axisMax)}s</div>
 
           <div className="dcg-canvas-wrap">
             <svg
@@ -506,6 +795,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                       "dcg-node" +
                       (i === selected ? " dcg-node-sel" : "") +
                       (violatedRows.has(i) ? " dcg-node-warn" : "") +
+                      (locked && i > 0 ? " dcg-node-locked" : "") +
                       (disabled ? " dcg-node-disabled" : "")
                     }
                     cx={c.x}
@@ -520,23 +810,51 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
           <div className="dcg-list">
             {points.map((pt, i) => {
               const isSel = i === selected;
+              const rowLocked = locked && i > 0;
               return (
-                <div key={i} className={`dcg-item${isSel ? " dcg-item-sel" : ""}${violatedRows.has(i) ? " dcg-item-warn" : ""}`}>
+                <div key={i} className={`dcg-item${isSel ? " dcg-item-sel" : ""}${violatedRows.has(i) ? " dcg-item-warn" : ""}${rowLocked ? " dcg-item-locked" : ""}`}>
                   <button
                     className="dcg-item-main"
-                    onClick={() => setSelected(s => (s === i ? -1 : i))}
+                    onClick={e => {
+                      const opening = selected !== i;
+                      setSelected(s => (s === i ? -1 : i));
+                      // Opening a point near the bottom puts its edit fields
+                      // under the nav; bring the whole row into view.
+                      if (opening) {
+                        const row = e.currentTarget.parentElement;
+                        requestAnimationFrame(() => row?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+                      }
+                    }}
                   >
                     <span className="dcg-item-idx">{i + 1}</span>
                     <span className="dcg-item-label">
                       {displayTemp(pt.tempF)}{unitLabel} @ {timeLabel(i)}
                     </span>
                   </button>
-                  <button
-                    className="dcg-item-rm"
-                    onClick={() => removePoint(i)}
-                    disabled={disabled || i === 0 || points.length <= 2}
-                    title={i === 0 ? "The first point is anchored at the start" : "Remove point"}
-                  >✕</button>
+                  {i === 0 ? (
+                    // Point 1 can never be removed, so its slot holds the lock
+                    // instead. Only while the row is closed; open, the lock
+                    // lives in place of the Time field below.
+                    isSel ? (
+                      <span className="dcg-item-lock-spacer" aria-hidden="true" />
+                    ) : (
+                      <button
+                        className={`dcg-item-lock${locked ? " dcg-item-lock-on" : ""}`}
+                        onClick={toggleLock}
+                        aria-pressed={locked}
+                        title={locked ? "Curve shape locked: tap to unlock" : "Lock curve shape"}
+                      >{locked ? "🔒" : "🔓"}</button>
+                    )
+                  ) : rowLocked ? (
+                    <span className="dcg-item-locked-icon" title="Curve shape is locked">🔒</span>
+                  ) : (
+                    <button
+                      className="dcg-item-rm"
+                      onClick={() => removePoint(i)}
+                      disabled={disabled || points.length <= 2}
+                      title="Remove point"
+                    >✕</button>
+                  )}
 
                   {isSel && (
                     <div className="dcg-edit">
@@ -557,12 +875,23 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                         />
                       </label>
+                      {i === 0 ? (
+                        <div className="dcg-edit-field">
+                          <span>Lock shape</span>
+                          <button
+                            className={`dcg-lock-toggle${locked ? " dcg-lock-toggle-on" : ""}`}
+                            onClick={toggleLock}
+                            aria-pressed={locked}
+                            title={locked ? "Curve shape locked: tap to unlock" : "Lock curve shape"}
+                          >{locked ? "🔒" : "🔓"}</button>
+                        </div>
+                      ) : (
                       <label className="dcg-edit-field">
                         <span>Time (s)</span>
                         {/* type=text: see the temp field above. commitTime clamps. */}
                         <input
                           type="text" inputMode="numeric" pattern="[0-9]*"
-                          disabled={disabled || i === 0}
+                          disabled={disabled || (locked && i !== lastIdx)}
                           value={rawTime ?? clocks[i]}
                           {...selectAllProps}
                           onChange={e => setRawTime(e.target.value)}
@@ -570,6 +899,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                         />
                       </label>
+                      )}
                     </div>
                   )}
                 </div>
@@ -587,7 +917,8 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
             <button
               className="dcr-add-btn"
               onClick={addPoint}
-              disabled={disabled || points.length >= MAX_POINTS}
+              disabled={disabled || locked || points.length >= MAX_POINTS}
+              title={locked ? "Unlock the curve shape to add points" : undefined}
             >
               + Add Point
             </button>

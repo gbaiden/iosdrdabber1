@@ -34,6 +34,9 @@ interface IBluetoothService {
   toggleHold(): Promise<void>;
   stealthFire(): Promise<boolean>;
   setStealthMode(enabled: boolean): void;
+  getDeviceName(): Promise<string | null>;
+  getDeviceSerial(): Promise<string | null>;
+  setDeviceName(name: string): Promise<boolean>;
   getState(): import("./bluetooth").DeviceState;
 }
 
@@ -127,6 +130,9 @@ class BluetoothServiceProxy implements IBluetoothService {
   async toggleHold() { return this.service.toggleHold(); }
   async stealthFire() { return this.service.stealthFire(); }
   setStealthMode(enabled: boolean) { return this.service.setStealthMode(enabled); }
+  async getDeviceName() { return this.service.getDeviceName(); }
+  async getDeviceSerial() { return this.service.getDeviceSerial(); }
+  async setDeviceName(name: string) { return this.service.setDeviceName(name); }
   getState() { return this.service.getState(); }
 }
 

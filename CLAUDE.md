@@ -154,6 +154,7 @@ No CRC on individual packets. The device validates packet well-formedness by che
 - **Lazy-loaded drawers**: StatsDrawer, LightDrawer, and ProfileShare use `React.lazy` + `Suspense` — their code loads on first open, not on page load. Main chunk ~3.4% smaller.
 - **React.memo on DeviceCurvePanel**: skips re-renders when props haven't changed.
 - **Profile share codec**: 19 bits per profile (9-bit temp-300, 7-bit hold, 3-bit mode) packed into 12-byte main block. Curve points: 2 bytes each (9-bit tempF-250, 7-bit timeSecs), preceded by count byte (variable-length format, no padding). Legacy 12-byte fixed format also supported for backward compat.
+- **Do NOT detect the legacy curve format by tail length.** The original code called it legacy when the tail was exactly `customCount * 12` bytes. A counted tail is `customCount + 2 * totalPoints`, which hits the same number whenever `totalPoints = 5.5 * customCount` — two Custom profiles holding 5 and 6 points is 24 bytes either way. Real codes were read one byte out of phase and decoded to noise (a point at 117s inside a 6s curve). `readCurveBlocks()` now parses as counted and requires an exact fit (every count byte 0-6, tail consumed to the last byte), falling back to legacy only when that fails. Verified exhaustively over all 16806 slot/point-count combinations, plus a hand-built legacy code.
 
 ## Known Gotchas & Bugs
 
@@ -333,3 +334,142 @@ Single `drawable/splash.png` (cat icon from `public/pfp.webp`, resized to 1080×
 - **Promo popup**: The "Get the Native App" popup for Android web visitors is gated behind `!isNativeApp` check (using `window.Capacitor.isNativePlatform()`), so it never renders inside the APK.
 - **Default launcher icon**: Capacitor ships with a white-on-white adaptive icon (white robot on `#FFFFFF` background). On light-themed launchers this is invisible. Replace the mipmap/* PNGs with a real icon.
 - **`_userDisconnected` flag**: Only cleared in `connect()` after the new BLE connection's callback is registered. `handleDisconnect` returns early without clearing state when flag is set, preventing stale device disconnect events from killing the new connection.
+
+---
+
+# Device Info & Naming
+
+The rig stores its own name, serial and model. **Verified against hardware** by
+tapping the official web app's BLE traffic on a real Switch 2 (Sept 2026) — the
+earlier version of this section was wrong, and the correction matters.
+
+## Reading — the rig pushes c1-c4 on connect, unsolicited
+
+Right after the `b1` time sync, before anything else is written, four
+notifications arrive in the connect burst:
+
+| Cmd | Len | Payload | Meaning |
+|-----|-----|---------|---------|
+| c1 | 0x14 | 17 bytes | name, chars 0-16 |
+| c2 | 0x0f | 12 bytes | name, chars 17-28 |
+| c3 | 0x0b | 8 bytes | **serial number** |
+| c4 | 0x0b | 8 bytes | model string |
+
+Raw, from the capture:
+
+```
+c1 14 53 6b 72 75 6e 6b 20 53 77 69 74 63 68 00 00 00 00 c1   "Skrunk Switch"
+c2 0f 00 00 00 00 00 00 00 00 00 00 00 00 c2                  (rest of name, empty)
+c3 0b 32 35 35 37 30 30 30 36 c3                              "25570006"
+c4 0b 53 77 69 74 63 68 20 32 c4                              "Switch 2"
+```
+
+Same framing as every other packet: `[cmd, len, ...payload, cmd]`, where `len`
+counts the whole packet, so payload length is `len - 3`. Pad with trailing NULs.
+This is the `c = d - 0x10` echo pairing (`c1`/`d1`, `c3`/`d3`) seen elsewhere as
+`a3`/`b3` and `aa`/`ba` — but these four are **not** echoes of anything. In the
+capture the only prior write was `b1`; the app never sent `d3`, and `c3` came
+anyway. Nothing needs to be requested.
+
+## Reading — standard GATT, which does NOT work on the web
+
+Device Information Service `0000180a-0000-1000-8000-00805f9b34fb`:
+
+| What | UUID | Web? |
+|------|------|------|
+| Device name | `00002a00-...` | no (Generic Access is blocklisted) |
+| Model number | `00002a24-...` | yes |
+| **Serial number** | `00002a25-...` | **NO — blocklisted** |
+| Hardware revision | `00002a27-...` | yes |
+| Software revision | `00002a28-...` | yes |
+| Manufacturer | `00002a29-...` | yes |
+
+Battery Service `0000180f-...`, level at `00002a19-...`.
+
+`0x2a25` (Serial Number String) is on the [Web Bluetooth blocklist] as a full
+exclude, for fingerprinting reasons. Chrome does not merely fail the read — it
+omits the characteristic from `getCharacteristics()` entirely, so a probe looks
+exactly like "this rig has no serial". In the capture, the Device Information
+Service returned only `2a24, 2a27, 2a28, 2a29`.
+
+That is why `getDeviceSerial()` reads `c3` and not GATT. The vendor
+characteristic `0000fec2-...` is not on any blocklist, so the same code path
+works on web and on native, and the two service implementations stay identical.
+
+[Web Bluetooth blocklist]: https://github.com/WebBluetoothCG/registries/blob/master/gatt_blocklist.txt
+
+Battery still comes from the `a9` notification rather than `0x2a19`.
+
+## Writing the name — two packets, d1 then d2, 100ms apart
+
+Name is up to **29 characters**, split across two writes:
+
+| Cmd | Len | Packet |
+|-----|-----|--------|
+| d1 | 0x14 | `[d1, 14, name[0..16] (17 bytes), d1]` |
+| d2 | 0x0f | `[d2, 0f, name[17..28] (12 bytes), d2]` |
+
+Characters past the end of the string zero-fill (`charCodeAt(n) || 0`).
+Writing the name produces `c1`/`c2` echoes back — confirmed in the capture.
+
+`d3` (serial) and `d4` (model) exist in the official bundle as the same shape,
+but were never exercised in the capture, so the write side of those two is
+unverified. Don't write them: the serial is the rig's identity, and this app
+only ever reads it.
+
+**Byte collision worth knowing:** `0xd1` is also the **Valley** heat mode VALUE
+inside a `b5` packet. As a packet header it means "set device name"; as a mode
+byte inside b5 it means Valley. No real conflict — different position, different
+meaning — but they look identical in a hex dump.
+
+## Preset names
+
+The official app picks a random default from a fixed list, so a rig may already
+carry one: Sir Dabs-a-Lot, The Puffinator 3000, Dab Vader, Switch McRipface,
+The Dank Engine, R2-Dab2, Glob Goblin, Turbo Toke 2.0, The Dabfather, Dabtron
+9000, Globby Bryant, Nebula Drip, The Terp Lord, Lil Heatstroke, Dr.
+Dabbenstein's Monster, Dabraham Lincoln, The Terpenator, Hitbot 9000, Dabzilla²,
+and about twenty more.
+
+Not protocol, but it means "the name on the rig" is usually something the user
+either chose or was given, rather than a bare model string.
+
+---
+
+# The connect burst — everything a Switch 2 sends, verified
+
+Captured live off the official web app, Sept 2026, one Switch 2, from subscribe
+to idle. Every distinct `cmd/len` pair that arrived:
+
+| Cmd | Len | Count | Meaning |
+|-----|-----|-------|---------|
+| `a1` | 0x09 | 1 | echo of the `b1` time sync |
+| `a2` | 0x13 | 1 | stats block A — lifetime counters |
+| `a2` | 0x0b | 1 | stats block B |
+| `a2` | 0x0d | 1 | stats block C |
+| `a3` | 0x08 | 5 | profile temp + hold, one per profile |
+| `a5` | 0x05 | 5 | profile heat mode, one per profile |
+| `a7` | 0x06 | 5 | profile something-else, one per profile |
+| `a9` | 0x14 | 924 | live state — streams continuously while connected |
+| `aa` | 0x13 | 5 | custom curve points 1-3, one per profile |
+| `ab` | 0x13 | 5 | custom curve points 4-6, one per profile |
+| `ad` | 0x06 | 1 | RGB slot 1 — payload `ff 00 00` |
+| `ae` | 0x06 | 1 | RGB slot 2 — payload `00 ff 00` |
+| `af` | 0x06 | 1 | RGB slot 3 — payload `00 00 ff` |
+| `c1`-`c4` | — | 1 ea | name / serial / model, see above |
+
+Two things worth pulling out:
+
+- **`a2` comes in three different lengths, and we only handle two.**
+  `bluetooth.ts` branches on total length: 19 (`0x13`, the main counters) and
+  11 (`0x0b`, total seconds). The 13-byte `0x0d` variant is dropped on the
+  floor. Its payload is five 16-bit values — from the capture,
+  `0085 0015 0005 001a 0071` = 133, 21, 5, 26, 113. Five numbers, five
+  profiles, so per-profile use counts is the obvious guess, but it IS a guess:
+  nothing has been done to confirm it. Worth capturing a second rig before
+  building anything on it.
+- **`a9` is 99% of all traffic.** It is the only packet that repeats, so any
+  per-notification work (state diffing, React updates) is on a hot path.
+
+The `ad`/`ae`/`af` triple is pure red, green, blue in order, which reads as the
+stored light colours rather than anything live. Not currently used here.
