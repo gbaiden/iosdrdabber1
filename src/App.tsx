@@ -11,14 +11,66 @@ import { bluetoothService } from "./services";
 import { checkForUpdate } from "./services/update";
 import UpdateDialog from "./components/UpdateDialog";
 import BottomNav from "./components/BottomNav";
+import HalloweenBats from "./components/HalloweenBats";
+import HalloweenSpider from "./components/HalloweenSpider";
+import SpookySkeleton from "./components/SpookySkeleton";
+import { isHalloweenSeason } from "./halloween";
+import NumBox from "./components/NumBox";
+import { IconSettings, IconLight, IconStats, IconShare, IconDonate, IconBluetooth, IconPower } from "./components/Icons";
+import type { NavView } from "./components/BottomNav";
+import ProfileNameField from "./components/ProfileNameField";
+import type { ProfileNameStatus } from "./components/ProfileNameField";
+import { emptyProfileNames, normalizeProfileName, profileNameOf } from "./profileNames";
+import type { ProfileNames } from "./profileNames";
+import {
+  readAppSettings,
+  writeAppSetting,
+  applyRemoteSettings,
+  subscribeAppSettings,
+} from "./appSettings";
+import type { AppSettings } from "./appSettings";
 import "./App.css";
 
 function fToC(f: number): number {
   return Math.round((f - 32) * 5 / 9);
 }
 
+/** Set by the Social overlay on opt in or sign in, removed on sign out. */
+function readSocialEnabled(): boolean {
+  try { return localStorage.getItem('switch2_social_enabled') === '1'; } catch { return false; }
+}
+
+/**
+ * The "save app specific settings to cloud" switch, cached locally by
+ * socialAuth every time the identity loads.
+ *
+ * Cached rather than asked for, because the answer is needed in the main
+ * bundle and on the first render — asking would mean pulling supabase-js in
+ * to find out whether to pull supabase-js in. Same trick as the flag above.
+ * Worst case it is one load stale, which costs one skipped push.
+ */
+function readSettingsSyncEnabled(): boolean {
+  try {
+    return localStorage.getItem('switch2_social_settings_sync') === '1';
+  } catch { return false; }
+}
+
+/** The connected rig's profile names, tagged with the connection they came from. */
+interface RigNames {
+  connection: number;
+  /** The account's slot for this rig. null until the account has answered. */
+  deviceId: string | null;
+  cacheKey: string | null;
+  names: ProfileNames;
+  status: ProfileNameStatus;
+}
+
 const ProfileShare = lazy(() => import("./components/ProfileShare"));
 const LowBatteryDialog = lazy(() => import("./components/LowBatteryDialog"));
+// Social pulls in the whole backend client, so it must not be in the main
+// chunk — someone who never opts in should download none of it.
+const SocialView = lazy(() => import("./components/SocialView"));
+const DealsView = lazy(() => import("./components/DealsView"));
 
 export default function App() {
   const {
@@ -49,6 +101,8 @@ export default function App() {
     setStealthMode,
     startClean,
     stopClean,
+    getDeviceName,
+    setDeviceName,
     clearError,
   } = useDevice();
 
@@ -104,12 +158,32 @@ export default function App() {
   const isAndroid = /android/i.test(navigator.userAgent);
   const isNativeApp = typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform();
   const [showNativePromo, setShowNativePromo] = useState(() => {
-    return !isNativeApp && isAndroid && !localStorage.getItem('switch2_native_promo_dismissed');
+    return !isNativeApp && isAndroid && !readAppSettings().nativePromoDismissed;
   });
   const dismissNativePromo = () => {
-    localStorage.setItem('switch2_native_promo_dismissed', '1');
+    writeAppSetting('nativePromoDismissed', true);
     setShowNativePromo(false);
   };
+
+  // Which bottom-nav view is showing. Social renders as an overlay rather than
+  // replacing the controller, so the controller never unmounts — it owns the
+  // BLE connection and all the per-profile state, and remounting it would drop
+  // the connection every time you looked at the leaderboard.
+  const [navView, setNavView] = useState<NavView>("controller");
+
+  // Social is turned on and off inside its overlay, so the flag is re-read as
+  // the overlay closes. socialVisit bumps at the same moment, which re-reads
+  // the rig's profile names too: removing a rig in there would otherwise leave
+  // the name field pointing at a slot that no longer exists.
+  const [socialOn, setSocialOn] = useState(readSocialEnabled);
+  const [socialVisit, setSocialVisit] = useState(0);
+  const changeView = useCallback((next: NavView) => {
+    if (navView === "social" && next !== "social") {
+      setSocialOn(readSocialEnabled());
+      setSocialVisit((v) => v + 1);
+    }
+    setNavView(next);
+  }, [navView]);
 
   // Hold duration (seconds, auto-releases hold after this long)
   // Per-profile hold durations (15–90s). Migrate from old single-value key if present.
@@ -227,35 +301,23 @@ export default function App() {
   }, [setProfileTemperature, setProfileMode, setHoldTime, setProfileCustomCurve, updateHoldDuration]);
 
   // Auto-connect (Experimental) — on by default, persists user choice
-  const [autoConnect, setAutoConnect] = useState(() => {
-    const stored = localStorage.getItem('switch2_autoconnect');
-    return stored === null ? false : stored === '1';
-  });
+  const [autoConnect, setAutoConnect] = useState(() => readAppSettings().autoConnect);
   const [showAutoConnectInfo, setShowAutoConnectInfo] = useState(false);
 
   // Low battery warning (persists across restarts). Default enabled @ 20%.
-  const [lowBatteryEnabled, setLowBatteryEnabled] = useState(() => {
-    const stored = localStorage.getItem('switch2_lowbat_enabled');
-    return stored === null ? true : stored === '1';
-  });
-  const [lowBatteryThreshold, setLowBatteryThreshold] = useState(() => {
-    const stored = localStorage.getItem('switch2_lowbat_threshold');
-    const v = stored ? parseInt(stored) : 20;
-    return isNaN(v) ? 20 : Math.max(5, Math.min(50, v));
-  });
-  const [lowBatteryDismissed, setLowBatteryDismissed] = useState(() => {
-    return localStorage.getItem('switch2_lowbat_dismissed') === '1';
-  });
+  const [lowBatteryEnabled, setLowBatteryEnabled] = useState(() => readAppSettings().lowBatteryEnabled);
+  const [lowBatteryThreshold, setLowBatteryThreshold] = useState(() => readAppSettings().lowBatteryThreshold);
+  const [lowBatteryDismissed, setLowBatteryDismissed] = useState(() => readAppSettings().lowBatteryDismissed);
   const [showLowBatteryDialog, setShowLowBatteryDialog] = useState(false);
   const lowBatteryAlertedRef = useRef(false); // prevents repeat fires while below threshold
   const lowBatteryPrevRef = useRef<number | null>(null); // previous valid battery %
 
   const handleLowBatteryToggle = useCallback((checked: boolean) => {
     setLowBatteryEnabled(checked);
-    localStorage.setItem('switch2_lowbat_enabled', checked ? '1' : '0');
+    writeAppSetting('lowBatteryEnabled', checked);
     if (checked) {
       // Re-arming: clear persistent dismissal + per-crossing guard.
-      localStorage.removeItem('switch2_lowbat_dismissed');
+      writeAppSetting('lowBatteryDismissed', false);
       setLowBatteryDismissed(false);
       lowBatteryAlertedRef.current = false;
       lowBatteryPrevRef.current = null;
@@ -265,7 +327,7 @@ export default function App() {
   const handleLowBatteryThresholdChange = useCallback((val: number) => {
     const clamped = Math.max(5, Math.min(50, val));
     setLowBatteryThreshold(clamped);
-    localStorage.setItem('switch2_lowbat_threshold', String(clamped));
+    writeAppSetting('lowBatteryThreshold', clamped);
     // Reset crossing state so the new threshold takes effect fresh.
     lowBatteryAlertedRef.current = false;
     lowBatteryPrevRef.current = null;
@@ -306,15 +368,14 @@ export default function App() {
 
   const dismissLowBattery = useCallback(() => setShowLowBatteryDialog(false), []);
   const dontShowLowBattery = useCallback(() => {
-    localStorage.setItem('switch2_lowbat_dismissed', '1');
+    writeAppSetting('lowBatteryDismissed', true);
     setLowBatteryDismissed(true);
     setShowLowBatteryDialog(false);
   }, []);
 
   // Sync autoConnect state to bluetooth service on app mount
   useEffect(() => {
-    const stored = localStorage.getItem('switch2_autoconnect');
-    const enabled = stored === '1';
+    const enabled = readAppSettings().autoConnect;
     bluetoothService.setAutoConnectEnabled(enabled);
     if (enabled) {
       bluetoothService.startBackgroundScan();
@@ -323,7 +384,7 @@ export default function App() {
 
   const handleAutoConnectToggle = useCallback((checked: boolean) => {
     setAutoConnect(checked);
-    localStorage.setItem('switch2_autoconnect', checked ? '1' : '0');
+    writeAppSetting('autoConnect', checked);
     bluetoothService.setAutoConnectEnabled(checked);
     if (checked) {
       bluetoothService.startBackgroundScan();
@@ -342,8 +403,12 @@ export default function App() {
 
   // Local UI state
   const [useCelsius, setUseCelsius] = useState(false);
-  const [stealthFireEnabled, setStealthFireEnabled] = useState(false);
+  const [stealthFireEnabled, setStealthFireEnabled] = useState(() => readAppSettings().advancedStealth);
   const stealthPrevBrightness = useRef(100);
+  // The last brightness the rig reported that was not 0. Reconnecting while
+  // stealth is on means the rig comes up dark, and reading 0 back as "what to
+  // restore" would make turning stealth off do nothing visible.
+  const lastLitBrightness = useRef(100);
 
   // Auto-update check
   const [updateInfo, setUpdateInfo] = useState<{ versionName: string; changelog: string; apkUrl: string } | null>(null);
@@ -381,6 +446,20 @@ export default function App() {
 
   // Local slider state (display-only until release)
   const [localBrightness, setLocalBrightness] = useState(100);
+  // Halloween decorations (cat on the nav bar, bats, pumpkin). Checked once
+  // per launch; October and November 1st only.
+  const [halloween] = useState(isHalloweenSeason);
+  // html.hw turns on the CSS-only decorations (cobwebs and pumpkins on panels).
+  useEffect(() => {
+    document.documentElement.classList.toggle("hw", halloween);
+  }, [halloween]);
+  // A bat flutters out from behind FIRE when a session ends.
+  const [fireBat, setFireBat] = useState(0);
+  const wasHeating = useRef(false);
+  useEffect(() => {
+    if (halloween && wasHeating.current && !state.heating && state.connected) setFireBat(n => n + 1);
+    wasHeating.current = state.heating;
+  }, [halloween, state.heating, state.connected]);
   const [localShutoff, setLocalShutoff] = useState(0);
 
   // Keep local target in sync when not editing or holding +/-
@@ -397,8 +476,41 @@ export default function App() {
   }, [state.brightness, stealthFireEnabled]);
   useEffect(() => { setLocalShutoff(state.autoShutOff); }, [state.autoShutOff]);
 
+  useEffect(() => {
+    if (state.brightness > 0) lastLitBrightness.current = state.brightness;
+  }, [state.brightness]);
+
   // Stealth brightness restore on heat-end is handled in bluetooth.ts service directly,
   // so it also works when firing from the physical device button.
+
+  // Applying Advanced Stealth.
+  //
+  // The toggle used to do this itself, which stopped working the moment the
+  // setting started persisting: a restored "on" has no toggle press behind
+  // it, the service's stealth flag resets with the page, and the rig comes
+  // back up at whatever brightness it was left at. So the toggle now only
+  // records the choice and this is the single place that acts on it, on a
+  // press and on a connect alike.
+  //
+  // The ref is null until this connection has been dealt with, so connecting
+  // with stealth OFF doesn't push a brightness nobody asked for.
+  const stealthAppliedRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!state.connected) { stealthAppliedRef.current = null; return; }
+
+    setStealthMode(stealthFireEnabled);
+    if (stealthAppliedRef.current === stealthFireEnabled) return;
+
+    const firstTouch = stealthAppliedRef.current === null;
+    stealthAppliedRef.current = stealthFireEnabled;
+
+    if (stealthFireEnabled) {
+      stealthPrevBrightness.current = lastLitBrightness.current;
+      setBrightness(0);
+    } else if (!firstTouch) {
+      setBrightness(stealthPrevBrightness.current);
+    }
+  }, [state.connected, stealthFireEnabled, setStealthMode, setBrightness]);
 
   const formatTemp = useCallback(
     (tempF: number) => (useCelsius ? fToC(tempF) : tempF),
@@ -456,6 +568,18 @@ export default function App() {
     }, 400);
   }, [setTemperature]);
 
+  // A +/- press-and-hold still going when a session starts stops right there,
+  // with no final write: the target must not change mid-session.
+  useEffect(() => {
+    if (!state.heating) return;
+    if (tempHoldTimer.current !== null) {
+      clearTimeout(tempHoldTimer.current);
+      tempHoldTimer.current = null;
+    }
+    isHoldingTemp.current = false;
+    tempHoldLastVal.current = 0;
+  }, [state.heating]);
+
   const tempHoldStep = useCallback((dir: number) => {
     tempHoldCur.current += dir;
     const clamped = Math.max(300, Math.min(650, tempHoldCur.current));
@@ -498,6 +622,108 @@ export default function App() {
     tempHoldTimer.current = window.setTimeout(scheduleNext, HOLD_INITIAL_DELAY);
   }, [cancelTempHold, tempHoldStep, localTarget, useCelsius, state.targetTemp]);
 
+  /* --- device name (d1/d2 rename) --------------------------------------- */
+
+  const [deviceNameInput, setDeviceNameInput] = useState("");
+  const [deviceNameSaving, setDeviceNameSaving] = useState(false);
+  const [deviceNameSaved, setDeviceNameSaved] = useState(false);
+
+  // Prefill with whatever the rig currently calls itself. Runs on connect
+  // rather than on every render so typing is never clobbered mid-edit.
+  useEffect(() => {
+    if (!isConnected) {
+      setDeviceNameInput("");
+      return;
+    }
+    let cancelled = false;
+    getDeviceName().then((n) => {
+      if (!cancelled && n) setDeviceNameInput(n);
+    });
+    return () => { cancelled = true; };
+  }, [isConnected, getDeviceName]);
+
+  const handleSaveDeviceName = useCallback(async () => {
+    const next = deviceNameInput.trim().slice(0, 29);
+    if (!next) return;
+    setDeviceNameSaving(true);
+    const ok = await setDeviceName(next);
+    setDeviceNameSaving(false);
+    if (ok) {
+      setDeviceNameSaved(true);
+      window.setTimeout(() => setDeviceNameSaved(false), 2000);
+    }
+  }, [deviceNameInput, setDeviceName]);
+
+  /* --- social sync ------------------------------------------------------- */
+
+  // Manual "update my stats" from the Social tab. Forces past the dirty check
+  // and the five minute floor that the background loop respects.
+  //
+  // Everything the sync needs (stats, serial, name) comes from ONE getState()
+  // snapshot of the current connection, and the connection id is checked again
+  // before each write. Nothing is read from "whatever rig was here last".
+  const handleSyncNow = useCallback(async () => {
+    const { syncDevice } = await import('./services/socialSync');
+    const snap = bluetoothService.getState();
+    const conn = snap.connectionId;
+    const res = await syncDevice(snap, {
+      force: true,
+      stillCurrent: () => bluetoothService.getState().connectionId === conn,
+    });
+    if (!res.synced && (res.reason === 'not-ready' || res.reason === 'rig-changed')) {
+      throw new Error("The rig is still sending its data. Give it a few seconds and try again.");
+    }
+  }, []);
+
+  // "Fix stats" on one of your rigs: overwrites that slot's stored counters
+  // with what the connected rig reports, keeping weekly and monthly history.
+  const handleRepairStats = useCallback(async (slotId: string) => {
+    const { repairStats } = await import('./services/socialSync');
+    const snap = bluetoothService.getState();
+    const conn = snap.connectionId;
+    await repairStats(snap, slotId, () => bluetoothService.getState().connectionId === conn);
+  }, []);
+
+  // Publishes stats and profiles while Social is on. Dynamically imported so
+  // a user who never opted in downloads none of it, and reads fresh state via
+  // getState() rather than closing over `state` — otherwise the effect would
+  // tear down and rebuild its interval on every temperature tick.
+  useEffect(() => {
+    let enabled = false;
+    try {
+      enabled = localStorage.getItem('switch2_social_enabled') === '1';
+    } catch { /* private mode */ }
+    if (!enabled || !isConnected) return;
+
+    let cancelled = false;
+
+    const push = async () => {
+      try {
+        const { syncDevice } = await import('./services/socialSync');
+        if (cancelled) return;
+        const snap = bluetoothService.getState();
+        const conn = snap.connectionId;
+        await syncDevice(snap, {
+          stillCurrent: () => !cancelled && bluetoothService.getState().connectionId === conn,
+        });
+      } catch {
+        // Offline, project asleep, or signed out. None of that is worth
+        // interrupting the controller over — the next tick tries again.
+      }
+    };
+
+    push();
+    const timer = window.setInterval(push, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // profileCustomCurves is a dependency because curve echoes land after
+    // the a3 burst. Without it the first push would go out curve-less and
+    // nothing would ever re-run to correct it.
+  }, [isConnected, state.connectionId, state.stats, state.linkA3, state.linkSerial,
+      state.postConnectSyncing, state.profileCustomCurves]);
+
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
@@ -506,16 +732,11 @@ export default function App() {
     };
   }, []);
 
+  // Records the choice only; the effect above is what talks to the rig.
   const handleToggleStealthFire = useCallback((checked: boolean) => {
     setStealthFireEnabled(checked);
-    setStealthMode(checked);
-    if (checked) {
-      stealthPrevBrightness.current = state.brightness || 100;
-      setBrightness(0);
-    } else {
-      setBrightness(stealthPrevBrightness.current);
-    }
-  }, [state.brightness, setBrightness, setStealthMode]);
+    writeAppSetting('advancedStealth', checked);
+  }, []);
 
   const handleBrightnessChange = useCallback(async (val: number) => {
     if (!stealthFireEnabled) await setBrightness(val);
@@ -548,6 +769,18 @@ export default function App() {
     setShowDevicePicker(false);
     await connect(deviceType);
   }, [connect]);
+
+  // The connect screen's Switch 2 / Switch Go buttons: straight to the
+  // browser's pairing prompt, skipping the "Select Device" popup. Same steps
+  // as the popup path: pause the background scan while the prompt is up, and
+  // restart it if nothing connected.
+  const handleDirectConnect = useCallback(async (deviceType: 'switch2' | 'switchgo') => {
+    bluetoothService.stopBackgroundScan();
+    await connect(deviceType);
+    if (!bluetoothService.getState().connected && autoConnect) {
+      bluetoothService.startBackgroundScan();
+    }
+  }, [connect, autoConnect]);
 
   // Restart background scan when picker closes without connecting (cancel)
   useEffect(() => {
@@ -609,35 +842,217 @@ export default function App() {
     }
   }, [state.a9ReceivedCount, state.a3ReceivedCount, profilesLoading]);
 
+  /* --- app settings on the account -------------------------------------- */
+
+  // Pushes a changed setting up, debounced.
+  //
+  // The debounce is for the low power slider, which fires on every step: a
+  // drag from 20 to 45 is twenty-five changes and would be twenty-five
+  // writes. Everything else here is a single checkbox and would be fine
+  // without it.
+  //
+  // Failures are swallowed on purpose. This is a backup of settings that are
+  // already saved on the phone, so a failed push costs nothing until the next
+  // one — and the next change sends the whole set again, so it self-heals.
+  const settingsPushTimer = useRef<number | null>(null);
+  const settingsPushPending = useRef<AppSettings | null>(null);
+
+  const scheduleSettingsPush = useCallback((settings: AppSettings) => {
+    if (!readSocialEnabled() || !readSettingsSyncEnabled()) return;
+
+    settingsPushPending.current = settings;
+    if (settingsPushTimer.current !== null) clearTimeout(settingsPushTimer.current);
+    settingsPushTimer.current = window.setTimeout(() => {
+      settingsPushTimer.current = null;
+      const payload = settingsPushPending.current;
+      settingsPushPending.current = null;
+      if (!payload) return;
+      import('./services/socialSettings')
+        .then((m) => m.pushAppSettings(payload))
+        .catch(() => { /* offline or asleep; the next change re-sends */ });
+    }, 1500);
+  }, []);
+
+  useEffect(() => () => {
+    if (settingsPushTimer.current !== null) clearTimeout(settingsPushTimer.current);
+  }, []);
+
+  // One listener for both directions. A local change is a push; a pull being
+  // applied is React state catching up, and must NOT push — otherwise
+  // applying what the account just sent writes it straight back.
+  useEffect(() => subscribeAppSettings((s, origin) => {
+    if (origin === 'local') {
+      scheduleSettingsPush(s);
+      return;
+    }
+
+    setAutoConnect(s.autoConnect);
+    bluetoothService.setAutoConnectEnabled(s.autoConnect);
+    if (s.autoConnect) bluetoothService.startBackgroundScan();
+    else bluetoothService.stopBackgroundScan();
+
+    setLowBatteryEnabled(s.lowBatteryEnabled);
+    setLowBatteryThreshold(s.lowBatteryThreshold);
+    setLowBatteryDismissed(s.lowBatteryDismissed);
+    setStealthFireEnabled(s.advancedStealth);
+    setShowNativePromo(!isNativeApp && isAndroid && !s.nativePromoDismissed);
+  }), [scheduleSettingsPush, isAndroid, isNativeApp]);
+
+  // Pull on load, and again whenever the Social overlay closes, since that is
+  // where signing in happens.
+  //
+  // The account wins. That is the point of the feature: what it holds is what
+  // a phone gets back after clearing site data or reinstalling. It costs
+  // nothing in the normal case because a local change has already pushed, so
+  // a pull only ever hands back what this phone last set. The one case where
+  // it really overwrites is a change made on a phone that was offline while
+  // another phone changed the same setting.
+  //
+  // An account with no row yet returns null and nothing is applied — the
+  // phone keeps what it has, and the first local change puts it up there.
+  useEffect(() => {
+    if (!socialOn || !readSettingsSyncEnabled()) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const { fetchAppSettings } = await import('./services/socialSettings');
+        const remote = await fetchAppSettings();
+        if (cancelled || !remote) return;
+        applyRemoteSettings(remote);
+      } catch {
+        // Signed out, offline, or the free project is asleep. The phone keeps
+        // its own settings, which is the right answer to all three.
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [socialOn, socialVisit]);
+
+  /* --- profile names (Social) ------------------------------------------ */
+
+  // A name per profile per rig, kept on the Social account. Only exists for
+  // someone with Social on; nothing below loads or fetches anything otherwise.
+  const [rigNames, setRigNames] = useState<RigNames | null>(null);
+  const rigNamesRef = useRef(rigNames);
+  useEffect(() => { rigNamesRef.current = rigNames; }, [rigNames]);
+
+  // Five a3 packets means the connect burst is in, including the c3 serial,
+  // which arrives before them. Matching a slot any earlier would go by the
+  // serial cached from the last rig of this type, or by the name alone, and
+  // could hand a second rig of the same model the wrong slot.
+  const namesWanted = socialOn && isConnected && state.deviceType !== null
+    && state.linkA3 >= 5;
+
+  useEffect(() => {
+    const type = state.deviceType;
+    if (!namesWanted || !type) return;
+    const connection = connectionKey;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const svc = await import('./services/socialProfileNames');
+        if (cancelled) return;
+        if (!(await svc.profileNamesAvailable())) {
+          if (!cancelled) setRigNames(null);
+          return;
+        }
+        // This connection's identity only, never a saved copy from the last rig.
+        const snap = bluetoothService.getState();
+        const serial = snap.linkSerial;
+        const deviceName = snap.linkName;
+        if (!serial) return; // no serial yet: the effect re-runs when c3 lands
+
+        // The local copy first, so the names are up before the account answers.
+        const cacheKey = svc.profileNamesCacheKey(type, serial, deviceName);
+        const cached = svc.readCachedProfileNames(cacheKey);
+        setRigNames((prev) =>
+          prev && prev.connection === connection
+            ? { ...prev, status: 'loading' }
+            : {
+                connection,
+                deviceId: cached?.deviceId ?? null,
+                cacheKey,
+                names: cached?.names ?? emptyProfileNames(),
+                status: 'loading',
+              });
+
+        const loaded = await svc.loadProfileNames(type, serial, deviceName);
+        if (!cancelled) setRigNames({ connection, ...loaded, status: 'ready' });
+      } catch {
+        // Offline, the free project asleep, or the account at its rig limit.
+        // Whatever is showing stays up, read-only.
+        if (!cancelled) {
+          setRigNames((prev) =>
+            prev && prev.connection === connection ? { ...prev, status: 'offline' } : prev);
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [namesWanted, state.deviceType, connectionKey, socialVisit, state.linkSerial]);
+
+  // Only names that belong to this connection. Anything older is a rig that
+  // has since disconnected, or a different rig altogether.
+  const shownNames = namesWanted && rigNames?.connection === connectionKey ? rigNames : null;
+
+  // Optimistic: the field shows the new name straight away and only goes back
+  // if the account refuses it.
+  const handleSaveProfileName = useCallback(async (profile: number, name: string) => {
+    const rig = rigNamesRef.current;
+    if (!rig || !rig.deviceId || rig.status !== 'ready') {
+      throw new Error("Profile names can't be saved right now.");
+    }
+    const { connection, deviceId, cacheKey } = rig;
+    const before = profileNameOf(rig.names, profile);
+    const put = (value: string | null) => setRigNames((prev) => {
+      if (!prev || prev.connection !== connection || prev.deviceId !== deviceId) return prev;
+      const names = [...prev.names];
+      names[profile - 1] = value;
+      return { ...prev, names };
+    });
+
+    put(normalizeProfileName(name) || null);
+    try {
+      const svc = await import('./services/socialProfileNames');
+      put(await svc.saveProfileName({ deviceId, cacheKey }, profile, name));
+    } catch (e) {
+      put(before);
+      throw e;
+    }
+  }, []);
+
   // Skrunkle support modal — shown once after first successful profile load
   const [showSkrunkleModal, setShowSkrunkleModal] = useState(false);
   const skrunkleShownRef = useRef(false);
   useEffect(() => {
     if (!profilesLoading && state.connected && !skrunkleShownRef.current) {
-      if (!localStorage.getItem('switch2_skrunkle_shown')) {
+      if (readAppSettings().skrunkleShown === null) {
         skrunkleShownRef.current = true;
         setShowSkrunkleModal(true);
       }
     }
   }, [profilesLoading, state.connected]);
   const dismissSkrunkle = (support: boolean) => {
-    localStorage.setItem('switch2_skrunkle_shown', support ? 'yes' : 'no');
+    writeAppSetting('skrunkleShown', support ? 'yes' : 'no');
     setShowSkrunkleModal(false);
   };
 
   const profileLoadCount = Math.min(state.a3ReceivedCount, 5);
 
   // ---- Derived display values ----
-  const displayTemp = isConnected ? `${formatTemp(state.temperature)}°${unitStr}` : `--°${unitStr}`;
   const batteryColor = !isConnected ? '' : state.charging ? '#22c55e' : state.battery <= 15 ? '#ef4444' : state.battery <= 33 ? '#f97316' : '#22c55e';
-  const batteryText = !isConnected ? "" : state.charging ? `Charging (${state.battery}%)` : `Battery: ${state.battery}%`;
-  const statusText = !isConnected ? "Disconnected" : state.heating ? (state.holdActive ? "HOLDING" : "HEATING") : "Ready";
+
   const countdownText = state.heating && state.countdown > 0 ? `${state.countdown}s remaining` : "";
   // Prefer profileModes[profile] (updated by a5 per profile) over heatMode to avoid
   // stale display when switching to a profile not yet confirmed by a5 this session.
   const activeMode = state.profileModes[state.profile] ?? state.heatMode;
   const isMode = (m: "steady" | "ascent" | "descent" | "hill" | "valley" | "custom") =>
     activeMode === ({ steady: 0xa1, ascent: 0xb1, descent: 0xc1, hill: 0xe1, valley: 0xd1, custom: 0xf1 }[m]);
+  // +/- hidden (space kept) in Custom, where the curve sets the temp, and
+  // while a session is running: changing the target mid-session upsets it.
+  const hideTempAdjust = isMode("custom") || state.heating;
 
   return (
     <>
@@ -670,7 +1085,7 @@ export default function App() {
               </>
             ) : (
               <>
-                <div className="profiles-loading-title">Loading Profiles</div>
+                <div className="profiles-loading-title">{halloween ? "Brewing\u2026" : "Loading profiles"}</div>
                 <div className="profiles-loading-bar-track">
                   <div
                     className="profiles-loading-bar-fill"
@@ -687,39 +1102,55 @@ export default function App() {
       {/* Device Bar */}
       <div className="device-bar">
         <div className="device-bar-left">
-          <span className="device-name-label">Skrunks Switch Controller</span>
+          <span className="device-name-label">Skrunks{halloween && <span className="hw-pumpkin" aria-hidden="true">🎃</span>} <span className="device-name-sub">Switch Controller</span></span>
         </div>
         <div className="device-bar-right">
-          <div className="ble-section">
-            <button className={`settings-btn${drawerOpen ? ' open' : ''}`} onClick={() => { setDrawerOpen(o => !o); setStatsOpen(false); setLightOpen(false); }} title="Settings">
-              ⚙<span className="settings-btn-label">Settings</span>
+          {/* One icon set, no labels: titles carry the names. Share and Buy Me
+              a Dab moved in here from their own coloured pills. */}
+          <div className="bar-icons">
+            <button className={`bar-icon${drawerOpen ? ' open' : ''}`} onClick={() => { setDrawerOpen(o => !o); setStatsOpen(false); setLightOpen(false); }} title="Settings" aria-label="Settings">
+              <IconSettings />
             </button>
-            <button className={`light-btn${lightOpen ? ' open' : ''}`} onClick={() => { setLightOpen(o => !o); setDrawerOpen(false); setStatsOpen(false); }} title="Light Settings">
-              💡<span className="settings-btn-label">Light</span>
+            <button className={`bar-icon${lightOpen ? ' open' : ''}`} onClick={() => { setLightOpen(o => !o); setDrawerOpen(false); setStatsOpen(false); }} title="Light settings" aria-label="Light settings">
+              <IconLight />
             </button>
-            <button className={`stats-btn${statsOpen ? ' open' : ''}`} onClick={() => { setStatsOpen(o => !o); setDrawerOpen(false); setLightOpen(false); }} title="Stats">
-              📊<span className="settings-btn-label">Stats</span>
+            <button className={`bar-icon${statsOpen ? ' open' : ''}`} onClick={() => { setStatsOpen(o => !o); setDrawerOpen(false); setLightOpen(false); }} title="Stats" aria-label="Stats">
+              <IconStats />
             </button>
-            {/* Dot and word are separate elements so narrow screens can drop the
-                word and keep the indicator, rather than wrapping to a new row. */}
-            <span className={`ble-status${isConnected ? " connected" : ""}`}>
-              <span className="ble-dot">{isConnected ? "●" : "○"}</span>
-              <span className="ble-status-word">{isConnected ? "Connected" : "Disconnected"}</span>
-            </span>
-            {isConnected ? (
-              <button className="ble-btn connected" onClick={disconnect}>Disconnect</button>
-            ) : (
-              <button className="ble-btn" onClick={handleConnectClick} disabled={!isSupported}>
-                {connecting ? "Scanning…" : <>+ Connect<span className="ble-btn-word"> Device</span></>}
-              </button>
-            )}
           </div>
-          <div className="device-bar-actions">
-            <button className={`share-btn${shareOpen ? ' open' : ''}`} onClick={() => setShareOpen(true)} disabled={!isConnected} title="Share Profiles">
-              📤 Share Profiles
+
+          {/* Labelled, unlike the three icons above: these are the two people
+              were missing. Labels drop on narrow screens; the tinted fill
+              keeps them easy to spot. */}
+          <button className={`bar-btn${shareOpen ? ' open' : ''}`} onClick={() => setShareOpen(true)} disabled={!isConnected} title="Share profiles" aria-label="Share profiles">
+            <IconShare /><span className="bar-btn-label">Share profiles</span>
+          </button>
+          <button className="bar-btn bar-btn-donate" onClick={handleDonateClick} title="Buy me a dab" aria-label="Buy me a dab">
+            <IconDonate /><span className="bar-btn-label">Buy me a dab</span>
+          </button>
+
+          {/* Status and the connect action in one chip. Connected, it names
+              the rig and its battery, coloured like before: green, orange at 33%
+              and below, red at 15% and below, green while charging. */}
+          {isConnected ? (
+            <div className="conn-chip connected">
+              <span className="conn-dot" />
+              <span className="conn-name">{state.deviceType === 'switchgo' ? 'Switch Go' : 'Switch 2'}</span>
+              <span className="conn-batt" style={{ color: batteryColor }}>
+                {state.charging ? '\u26A1' : ''}{state.battery}%
+              </span>
+            </div>
+          ) : (
+            <button className="conn-chip" onClick={handleConnectClick} disabled={!isSupported}>
+              <span className="conn-dot" />
+              {connecting ? "Scanning\u2026" : "Connect"}
             </button>
-            <button className="donate-btn" onClick={handleDonateClick}>🍯 Buy Me a Dab</button>
-          </div>
+          )}
+          {isConnected && (
+            <button className="bar-btn bar-btn-disconnect" onClick={disconnect} title="Disconnect" aria-label="Disconnect">
+              <IconPower /><span className="bar-btn-label">Disconnect</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -756,7 +1187,12 @@ export default function App() {
           </div>
           <div className="drawer-row drawer-slider-row">
             <div className="drawer-slider-group">
-              <div className="drawer-slider-label">Auto Off <span>{localShutoff === 0 ? 'Off' : `${localShutoff}m`}</span></div>
+              <div className="drawer-slider-label">
+                Auto Off
+                <NumBox value={localShutoff} min={0} max={60} unit="m" zeroLabel="Off"
+                  ariaLabel="Auto off in minutes" disabled={!isConnected}
+                  onCommit={(v) => { setLocalShutoff(v); setAutoShutOff(v); }} />
+              </div>
               <input type="range" className="drawer-slider" min={0} max={60}
                 value={localShutoff} disabled={!isConnected}
                 onChange={(e) => setLocalShutoff(parseInt(e.target.value))}
@@ -779,6 +1215,30 @@ export default function App() {
               🧹 Cleaning Assist
             </button>
           </div>
+          <div className="drawer-row drawer-name-row">
+            <label className="drawer-name-label" htmlFor="device-name-input">Device name</label>
+            <div className="drawer-name-controls">
+              <input
+                id="device-name-input"
+                className="drawer-name-input"
+                type="text"
+                value={deviceNameInput}
+                onChange={(e) => setDeviceNameInput(e.target.value.slice(0, 29))}
+                placeholder={isConnected ? "Name your device" : "Connect a device first"}
+                maxLength={29}
+                disabled={!isConnected || deviceNameSaving}
+                {...selectAllProps}
+              />
+              <button
+                className="drawer-name-save"
+                onClick={handleSaveDeviceName}
+                disabled={!isConnected || deviceNameSaving || !deviceNameInput.trim()}
+              >
+                {deviceNameSaved ? "Saved" : deviceNameSaving ? "…" : "Save"}
+              </button>
+            </div>
+            <span className="drawer-name-hint">Up to 29 characters.</span>
+          </div>
         </div>
       )}
 
@@ -789,6 +1249,7 @@ export default function App() {
       {lightOpen && (
         <LightDrawer
             isConnected={isConnected}
+            firmware={state.linkFirmware}
             lightMode={state.lightMode}
             stealthFireEnabled={stealthFireEnabled}
             localBrightness={localBrightness}
@@ -811,29 +1272,85 @@ export default function App() {
         {/* Center: Main Controls */}
         <div className="container" style={containerStyle}>
 
+          {!isConnected ? (
+            <div className="connect-empty">
+              <div className="connect-empty-ring"><IconBluetooth /></div>
+              <h2>{halloween ? "Summon your Switch" : "Connect your Switch"}</h2>
+              <p>
+                {isSupported
+                  ? "Turn your rig on and pick which one it is. Your profiles and temps load as soon as it connects."
+                  : "This browser can't use Bluetooth. Use Chrome or Edge, or Bluefy on iOS."}
+              </p>
+              {isSupported && (
+                <div className="connect-empty-choices">
+                  <button className="connect-empty-btn" onClick={() => handleDirectConnect('switch2')} disabled={connecting}>
+                    Switch 2
+                  </button>
+                  <button className="connect-empty-btn" onClick={() => handleDirectConnect('switchgo')} disabled={connecting}>
+                    Switch Go
+                  </button>
+                </div>
+              )}
+              {connecting && <p className="connect-empty-status">Scanning{"\u2026"}</p>}
+            </div>
+          ) : (<>
           {/* LEFT COLUMN: info, temp, modes */}
           <div className="ls-left">
-            {/* Current device type */}
-            <div style={{ fontSize: '11px', opacity: 0.55, textAlign: 'center', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {state.deviceType ? `Current Device: ${state.deviceType === 'switchgo' ? 'Switch Go' : 'Switch 2'}` : ''}
-            </div>
+           {/* Split in two so landscape can line FIRE up against the top part
+               only. The bottom part (curve panel, countdown, battery) changes
+               height with the mode, and nothing above it should move when it
+               does. Outside landscape both are plain centered columns. */}
+           <div className="ls-top">
             {/* Profile 1-5 */}
+            <div className="ctl-label">Profile</div>
             <div className="profile-toggle">
               {[1,2,3,4,5].map((p) => (
                 <button key={p}
                   className={`profile-btn${state.profile === p ? " active" : ""}${(state.profile === p && profileNeedsOutline(p)) ? " profile-btn-outline" : ""}`}
+                  title={profileNameOf(shownNames?.names, p) ?? undefined}
                   onClick={() => setProfile(p)} disabled={!isConnected}>
                   {p}
                 </button>
               ))}
             </div>
 
-            <div className="status">{statusText}</div>
-            <div className="temp">{displayTemp}</div>
+            {/* Where the status line used to be. The fire button and the
+                countdown already say whether a session is running, so the
+                row is the profile's name for anyone on Social and nothing at
+                all for everyone else. */}
+            {shownNames && (
+              <ProfileNameField
+                profile={state.profile}
+                name={profileNameOf(shownNames.names, state.profile)}
+                status={shownNames.status}
+                onSave={handleSaveProfileName}
+              />
+            )}
+            {/* Current temperature and units on one row. */}
+            <div className="temp-row">
+              <div className="temp">{isConnected ? formatTemp(state.temperature) : "--"}<span className="temp-unit">°{unitStr}</span></div>
+              <div className="unit-toggle">
+                <button className={`unit-btn${!useCelsius ? " active" : ""}`} onClick={() => setUseCelsius(false)}>°F</button>
+                <button className={`unit-btn${useCelsius ? " active" : ""}`} onClick={() => setUseCelsius(true)}>°C</button>
+              </div>
+            </div>
 
-            {/* Target input */}
+            {/* Target, with - and + beside it: they change the temperature,
+                so they belong here rather than flanking FIRE. Custom mode
+                hides them but keeps their space. */}
             <div className="target-temp">
-              <span className="target-label">Target:</span>
+              <button className={`temp-adjust-btn${hideTempAdjust ? " temp-adjust-placeholder" : ""}`}
+                aria-hidden={hideTempAdjust || undefined}
+                tabIndex={hideTempAdjust ? -1 : undefined}
+                aria-label="Lower target"
+                onPointerDown={() => { if (!state.heating) startTempHold(-1); }}
+                onPointerUp={cancelTempHold}
+                onPointerLeave={cancelTempHold}
+                onPointerCancel={cancelTempHold}
+                disabled={!isConnected || hideTempAdjust}>{"\u2212"}</button>
+              <label className="target-mid">
+              <span className="target-label">Target</span>
+              <span className="target-val">
               {/* type=text, not number: WebKit won't select the contents of a
                   number input. Value is clamped in handleSetTempDirect. */}
               <input type="text" inputMode="numeric" pattern="[0-9]*" className="target-input"
@@ -845,15 +1362,22 @@ export default function App() {
                 onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
               />
               <span className="target-unit">°{unitStr}</span>
+              </span>
+              </label>
+              <button className={`temp-adjust-btn${hideTempAdjust ? " temp-adjust-placeholder" : ""}`}
+                aria-hidden={hideTempAdjust || undefined}
+                tabIndex={hideTempAdjust ? -1 : undefined}
+                aria-label="Raise target"
+                onPointerDown={() => { if (!state.heating) startTempHold(1); }}
+                onPointerUp={cancelTempHold}
+                onPointerLeave={cancelTempHold}
+                onPointerCancel={cancelTempHold}
+                disabled={!isConnected || hideTempAdjust}>+</button>
             </div>
 
-            {/* °F / °C */}
-            <div className="unit-toggle">
-              <button className={`unit-btn${!useCelsius ? " active" : ""}`} onClick={() => setUseCelsius(false)}>°F</button>
-              <button className={`unit-btn${useCelsius ? " active" : ""}`} onClick={() => setUseCelsius(true)}>°C</button>
-            </div>
 
             {/* Heat mode */}
+            <div className="ctl-label">Heat mode</div>
             <div className="mode-toggle">
               <button className={`mode-btn steady${isMode("steady") ? " active" : ""}`}
                 onClick={() => setHeatMode(0xa1)} disabled={!isConnected || state.holdActive}>
@@ -884,10 +1408,14 @@ export default function App() {
                 onClick={() => setHeatMode(0xf1)} disabled={!isConnected || state.holdActive}>Custom</button>
             </div>
 
+           </div>
+
+           <div className="ls-bottom">
             {/* Device custom curve editor — only shown when Custom mode is active */}
             {isMode("custom") && (
               <DeviceCurvePanel
                 connectionKey={connectionKey}
+                profile={state.profile}
                 deviceCurve={state.customCurve ?? []}
                 onApply={setCustomCurve}
                 disabled={!isConnected || state.holdActive}
@@ -896,20 +1424,13 @@ export default function App() {
             )}
 
             <div className="countdown">{countdownText}</div>
-            <div className="battery" style={{ color: batteryColor }}>{batteryText}</div>
+           </div>
           </div>
 
           {/* RIGHT COLUMN: fire, hold timer */}
           <div className="ls-right">
             <div className="controls">
-              {!isMode("custom") && (
-                <button className="temp-adjust-btn"
-                  onPointerDown={() => startTempHold(-1)}
-                  onPointerUp={cancelTempHold}
-                  onPointerLeave={cancelTempHold}
-                  onPointerCancel={cancelTempHold}
-                  disabled={!isConnected}>−</button>
-              )}
+              {fireBat > 0 && <span key={fireBat} className="fire-bat" aria-hidden="true"><span>🦇</span></span>}
               {state.heating ? (
                 <div className="fire-btn-heating">
                   {state.countdown <= 80 && state.sessionExtend < state.maxExtensions && !state.sessionMaxReached && (
@@ -925,26 +1446,24 @@ export default function App() {
                   Fire
                 </button>
               )}
-              {!isMode("custom") && (
-                <button className="temp-adjust-btn"
-                  onPointerDown={() => startTempHold(1)}
-                  onPointerUp={cancelTempHold}
-                  onPointerLeave={cancelTempHold}
-                  onPointerCancel={cancelTempHold}
-                  disabled={!isConnected}>+</button>
-              )}
             </div>
 
-            {isMode("custom") ? (
-              <div className="hold-time-row hold-time-info">
+            {/* Both rows are always rendered, stacked in one grid cell, and
+                only one is visible. The slot is then always as tall as the
+                taller row, so FIRE doesn't move when switching to Custom. */}
+            <div className="hold-slot">
+              <div className={`hold-time-row hold-time-info${isMode("custom") ? "" : " hold-slot-hidden"}`}
+                aria-hidden={!isMode("custom") || undefined}>
                 <span className="hold-time-label">Hold time set by curve end point</span>
               </div>
-            ) : (
-              <div className="hold-time-row">
+              <div className={`hold-time-row${isMode("custom") ? " hold-slot-hidden" : ""}`}
+                aria-hidden={isMode("custom") || undefined}>
                 <div className="hold-time-input-row">
-                  <span className="hold-time-label">Hold time:</span>
-                  {/* type=text: see target-input above. Clamped in onBlur. */}
-                  <input type="text" inputMode="numeric" pattern="[0-9]*" className="hold-time-input"
+                  <span className="hold-time-label">Hold time</span>
+                  <span className="hold-time-value num-box">
+                  {/* type=text: see target-input above. Clamped in onBlur.
+                      inputMode numeric opens the number pad on phones. */}
+                  <input type="text" inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" className="hold-time-input num-box-input" aria-label="Hold time in seconds"
                     value={localHoldDuration}
                     disabled={!isConnected || state.holdActive}
                     {...selectAllProps}
@@ -962,6 +1481,7 @@ export default function App() {
                     onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                   />
                   <span className="hold-time-unit">s</span>
+                  </span>
                 </div>
                 <input type="range" className="hold-time-slider" min={15} max={90}
                   value={currentHoldDuration}
@@ -976,9 +1496,10 @@ export default function App() {
                   }}
                 />
               </div>
-            )}
+            </div>
 
           </div>
+          </>)}
 
         </div>
 
@@ -1179,7 +1700,41 @@ export default function App() {
         </div>
       )}
 
-      {!isNativeApp && <BottomNav />}
+      {navView === "social" && (
+        <Suspense fallback={null}>
+          <SocialView
+            onClose={() => changeView("controller")}
+            onImportProfile={handleImportProfile}
+            onSyncNow={handleSyncNow}
+            onRepairStats={handleRepairStats}
+            deviceConnected={isConnected}
+            deviceType={state.deviceType}
+            myProfileNames={shownNames?.names ?? null}
+          />
+        </Suspense>
+      )}
+
+      {navView === "deals" && (
+        <Suspense fallback={null}>
+          <DealsView onClose={() => changeView("controller")} onDonate={handleDonateClick} />
+        </Suspense>
+      )}
+
+      {/* Now rendered in the APK too, not just on the web. Deals is hidden
+          there because an external link inside the Capacitor webview would
+          navigate away from the app and drop the BLE connection, and the
+          bar cannot be tucked away there either — it is the only navigation
+          the APK has. */}
+      <BottomNav
+        view={navView}
+        onViewChange={changeView}
+        showExternal={!isNativeApp}
+        allowHide={!isNativeApp}
+        halloween={halloween}
+      />
+      {halloween && <HalloweenBats />}
+      {halloween && <HalloweenSpider />}
+      {halloween && <SpookySkeleton />}
     </>
   );
 }

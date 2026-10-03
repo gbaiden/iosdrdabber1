@@ -109,6 +109,81 @@ export interface DecodedProfile {
   customCurve?: CurvePoint[];
 }
 
+/**
+ * Reads the curve blocks that follow the 12-byte main block, returning one
+ * entry per slot (0-4).
+ *
+ * There are two formats in the wild:
+ *
+ *   counted (current)  per Custom profile: [count][point]*count, 2 bytes/point
+ *   legacy             per Custom profile: exactly 6 points, no count byte
+ *
+ * The old detection compared the tail length against `customCount * 12` and
+ * called it legacy on a match. That collides: a counted tail is
+ * `customCount + 2 * totalPoints` bytes, which equals `12 * customCount`
+ * whenever `totalPoints = 5.5 * customCount` — two Custom profiles holding 5
+ * and 6 points is 24 bytes either way. A real counted code then got read as
+ * legacy, every subsequent byte was off by one, and the points came out as
+ * noise like "117s 260°F" with a duration shorter than its own points.
+ *
+ * So: parse it as counted and require it to come out exactly right — every
+ * count byte in range, the tail consumed to the last byte. Only if that fails
+ * is it legacy. A legacy tail almost never passes, because its first byte is
+ * the high half of a packed point (`(tempF - 250) >> 1`), which exceeds 6 for
+ * anything above about 262°F.
+ */
+function readCurveBlocks(
+  buf: Uint8Array,
+  modes: number[],
+): (CurvePoint[] | undefined)[] {
+  const slots: number[] = [];
+  modes.forEach((m, i) => { if (m === 5) slots.push(i); });
+
+  const empty = (): (CurvePoint[] | undefined)[] => [...Array(5)];
+  if (slots.length === 0) return empty();
+
+  const pointAt = (off: number) =>
+    unpackCurvePoint((buf[off] << 8) | buf[off + 1]);
+
+  // --- counted, the format everything written since is in ---
+  const counted = (): (CurvePoint[] | undefined)[] | null => {
+    const out = empty();
+    let off = MAIN_BLOCK_BYTES;
+    for (const slot of slots) {
+      if (off >= buf.length) return null;
+      const n = buf[off++];
+      if (n > 6 || off + n * 2 > buf.length) return null;
+      const pts: CurvePoint[] = [];
+      for (let j = 0; j < n; j++) {
+        pts.push(pointAt(off));
+        off += 2;
+      }
+      out[slot] = pts.length > 0 ? pts : undefined;
+    }
+    // Landing anywhere but the end means the shape was wrong and the numbers
+    // only looked plausible by luck.
+    return off === buf.length ? out : null;
+  };
+
+  // --- legacy, six fixed points and no counts ---
+  const legacy = (): (CurvePoint[] | undefined)[] | null => {
+    if (buf.length - MAIN_BLOCK_BYTES !== slots.length * 12) return null;
+    const out = empty();
+    let off = MAIN_BLOCK_BYTES;
+    for (const slot of slots) {
+      const pts: CurvePoint[] = [];
+      for (let j = 0; j < 6; j++) {
+        pts.push(pointAt(off));
+        off += 2;
+      }
+      out[slot] = pts;
+    }
+    return out;
+  };
+
+  return counted() ?? legacy() ?? empty();
+}
+
 export function decodeProfiles(code: string): DecodedProfile[] {
   const buf = fromB64(code);
   if (buf.length < 12) throw new Error('Invalid code');
@@ -134,48 +209,23 @@ export function decodeProfiles(code: string): DecodedProfile[] {
     modes.push(val & 0x7);
   }
 
-  // Count profiles with Custom mode to determine old vs new curve format
-  const customCount = modes.filter(m => m === 5).length;
-  const remaining = buf.length - MAIN_BLOCK_BYTES;
-  // Old format: 12 bytes per Custom profile (6 fixed points)
-  const legacyFormat = remaining === customCount * 12;
+  const curves = readCurveBlocks(buf, modes);
 
-  // Read curve data blocks after main block
-  let offset = MAIN_BLOCK_BYTES;
   for (let i = 0; i < 5; i++) {
     const t = temps[i];
     const h = holds[i];
     const m = modes[i];
     const hasData = t !== 0 || h !== 0 || m !== 0;
-    let customCurve: CurvePoint[] | undefined;
+    if (!hasData) continue;
 
-    if (m === 5 && offset < buf.length) {
-      let n: number;
-      if (legacyFormat) {
-        n = 6;
-      } else {
-        n = buf[offset++];
-        if (n > 6) n = 6;
-      }
-      if (n > 0 && offset + n * 2 <= buf.length) {
-        customCurve = [];
-        for (let j = 0; j < n; j++) {
-          const packed = (buf[offset] << 8) | buf[offset + 1];
-          customCurve.push(unpackCurvePoint(packed));
-          offset += 2;
-        }
-      }
-    }
-
-    if (hasData) {
-      result.push({
-        slot: i + 1,
-        temperature: t + 300,
-        holdTime: h,
-        modeIdx: m,
-        customCurve: customCurve && customCurve.length > 0 ? customCurve : undefined,
-      });
-    }
+    const customCurve = curves[i];
+    result.push({
+      slot: i + 1,
+      temperature: t + 300,
+      holdTime: h,
+      modeIdx: m,
+      customCurve: customCurve && customCurve.length > 0 ? customCurve : undefined,
+    });
   }
 
   return result;

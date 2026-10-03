@@ -1,0 +1,33 @@
+-- PHASE 1 — part 26 (merged rigs). Database only: no app update needed.
+--
+-- SPLIT INTO FOUR FILES. Run them in order, each on its own, after part 25:
+--   part26a-merged-link.sql
+--   part26b-merged-totals.sql
+--   part26c-merged-hidden.sql
+--   part26d-merge-skrunk-tech.sql
+-- This file is just the explanation; there is nothing to run in it.
+--
+-- Lets a rig whose counters were reset ON THE DEVICE keep its history. Two rows
+-- stay in the database, but people only ever see one rig:
+--
+--   "skrunk switch old"  the totals from before the reset. A record, never
+--                        written again (no match keys, so nothing syncs to it).
+--                        Hidden from the owner's own rig list, from friends and
+--                        from the leaderboard.
+--   "skrunk switch"      the live rig. Its stored totals are old + new: every
+--                        time the app sends the rig's raw counters (a sync or
+--                        Fix stats), the old row's totals are added on the way
+--                        in. So the profile, friends and the leaderboard all
+--                        show one rig with everything it has ever done, and
+--                        weekly/monthly carry straight on.
+--
+--   devices.merged_into  null for a normal rig; on the old row, the live rig's id.
+--
+-- Admin only. The app can read the column but not write it: part 10 granted
+-- UPDATE on just nickname, share_code and profiles_updated_at, and nothing here
+-- adds to that. Merging and unmerging happen here, in the SQL editor.
+--
+-- One rule: the old totals are added on INSERT, which is how the app writes
+-- (sync and Fix stats are both upserts). A hand-written UPDATE of
+-- total_cycles/total_seconds on a merged rig is stored as written, so write
+-- combined numbers if you ever do that.

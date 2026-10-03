@@ -119,6 +119,18 @@ export function useDevice() {
     bluetoothService.setStealthMode(enabled);
   }, []);
 
+  const getDeviceName = useCallback(async (): Promise<string | null> => {
+    return bluetoothService.getDeviceName();
+  }, []);
+
+  const setDeviceName = useCallback(async (name: string): Promise<boolean> => {
+    return bluetoothService.setDeviceName(name);
+  }, []);
+
+  const getDeviceSerial = useCallback(async (): Promise<string | null> => {
+    return bluetoothService.getDeviceSerial();
+  }, []);
+
   const clearError = useCallback(() => {
     setError(null);
   }, []);
@@ -153,6 +165,9 @@ export function useDevice() {
     setHoldTime,
     stealthFire,
     setStealthMode,
+    getDeviceName,
+    setDeviceName,
+    getDeviceSerial,
     LIGHT_MODES,
     clearError,
   };

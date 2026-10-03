@@ -1,7 +1,10 @@
-import { LIGHT_MODES } from "../services/bluetooth";
+import { LIGHT_MODES, firmwareDate } from "../services/bluetooth";
+import NumBox from "./NumBox";
 
 interface Props {
   isConnected: boolean;
+  /** The connected rig's firmware version ("SW2-260929"), null until read. */
+  firmware: string | null;
   lightMode: number;
   stealthFireEnabled: boolean;
   localBrightness: number;
@@ -11,7 +14,16 @@ interface Props {
   onSetLightMode: (val: number) => void;
 }
 
-export default function LightDrawer({ isConnected, lightMode, stealthFireEnabled, localBrightness, onBrightnessSlide, onBrightnessChange, onToggleStealth, onSetLightMode }: Props) {
+export default function LightDrawer({ isConnected, firmware, lightMode, stealthFireEnabled, localBrightness, onBrightnessSlide, onBrightnessChange, onToggleStealth, onSetLightMode }: Props) {
+  const shown = stealthFireEnabled ? 0 : localBrightness;
+
+  // Themes that need newer firmware only show once the rig has reported a
+  // version at least that new. Unknown version: hidden, not guessed.
+  const fw = firmwareDate(firmware);
+  const themes = LIGHT_MODES.filter(m => m.category === 'theme');
+  const available = themes.filter(m => !m.minFirmware || (fw !== null && fw >= m.minFirmware));
+  const needsUpdate = fw !== null && available.length < themes.length;
+
   return (
     <div className="light-drawer">
       <div className="drawer-row">
@@ -19,7 +31,12 @@ export default function LightDrawer({ isConnected, lightMode, stealthFireEnabled
       </div>
       <div className="drawer-row light-controls-row">
         <div className="drawer-slider-group light-slider-group">
-          <div className="drawer-slider-label">LED Brightness <span>{stealthFireEnabled ? 0 : localBrightness}%</span></div>
+          <div className="drawer-slider-label">
+            LED Brightness
+            <NumBox value={shown} min={0} max={100} unit="%" ariaLabel="LED brightness percent"
+              disabled={!isConnected || stealthFireEnabled}
+              onCommit={(v) => { onBrightnessSlide(v); onBrightnessChange(v); }} />
+          </div>
           <input type="range" className="drawer-slider" min={0} max={100}
             value={stealthFireEnabled ? 0 : localBrightness}
             disabled={!isConnected || stealthFireEnabled}
@@ -51,8 +68,11 @@ export default function LightDrawer({ isConnected, lightMode, stealthFireEnabled
           ))}
         </div>
         <div className="light-modes-category-label">Themes</div>
+        {needsUpdate && (
+          <p className="light-modes-fw-note">Update your rig's firmware in the Dr. Dabber app for the Halloween themes.</p>
+        )}
         <div className="light-modes-grid">
-          {LIGHT_MODES.filter(m => m.category === 'theme').map(mode => (
+          {available.map(mode => (
             <button key={mode.value}
               className={`light-mode-btn theme${lightMode === mode.value ? ' active' : ''}`}
               onClick={() => onSetLightMode(mode.value)}

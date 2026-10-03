@@ -10,6 +10,19 @@ const SWITCHGO_SERVICE_UUID = "55535343-fe7d-4ae5-8fa9-9fafd205e455";
 const SWITCHGO_WRITE_UUID = "49535343-8841-43f4-a8d4-ecbe34729bb3";
 const SWITCHGO_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
 
+// Standard Device Information Service. Kept in optionalServices for model
+// and firmware strings; the SERIAL is NOT read from here. 0x2a25 is on the
+// Web Bluetooth blocklist and Chrome omits it from getCharacteristics()
+// entirely — the serial arrives on the vendor c3 notification instead.
+const DEVICE_INFO_SERVICE = "0000180a-0000-1000-8000-00805f9b34fb";
+// Software Revision String: the firmware version, e.g. "SW2-260929".
+const SOFTWARE_REVISION_CHAR = "00002a28-0000-1000-8000-00805f9b34fb";
+
+// Auto-connect waits this long after the rig is first seen advertising before
+// connecting. A rig that was just switched on advertises before it is ready to
+// take a connection. Manual connects skip it.
+const AUTO_CONNECT_SETTLE_MS = 2000;
+
 const PROFILE_MODES_KEY = "switch2_profile_modes";
 const PROFILE_TEMPS_KEY = "switch2_profile_temps";
 const PROFILE_HOLD_TIMES_KEY = "switch2_profile_hold_times";
@@ -23,7 +36,23 @@ export const HEAT_MODE_NAMES: Record<number, string> = {
   0xf1: "Custom",
 };
 
-export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[] }[] = [
+/**
+ * Firmware build date (YYMMDD) of the update that added the Halloween themes:
+ * SW2-260929 / SWG-260929, the latest on Dr. Dabber's OTA server when they
+ * were added here.
+ */
+export const HALLOWEEN_FIRMWARE = 260929;
+
+/**
+ * The build date out of a Software Revision string, the same way the official
+ * app reads it: "SW2-260929" -> 260929. Null when there's no usable date.
+ */
+export function firmwareDate(rev: string | null | undefined): number | null {
+  const m = rev?.split('-')[1]?.match(/^\d{6}/);
+  return m ? Number(m[0]) : null;
+}
+
+export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[]; minFirmware?: number }[] = [
   { value: 0x00, name: 'Stealth', category: 'stealth' },
   { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
   { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
@@ -33,6 +62,14 @@ export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | '
   { value: 0x07, name: 'Orange', category: 'solid', color: '#f97316' },
   { value: 0x08, name: 'Red', category: 'solid', color: '#ef4444' },
   { value: 0x09, name: 'Pink', category: 'solid', color: '#ec4899' },
+  // Halloween themes, added in the fall 2026 firmware (IDs and colors read off
+  // drdabber.app with a Switch 2). Older firmware doesn't have them, so they
+  // only show for a rig reporting HALLOWEEN_FIRMWARE or newer.
+  { value: 0x1d, name: 'Candy Corn', category: 'theme', colors: ['#f89d2a', '#fff2d2', '#ffe91d', '#f69e2a', '#fff5ed'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x1e, name: 'Redrum', category: 'theme', colors: ['#200704', '#e61510', '#e4c2c0', '#231c1c', '#e40300'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x1f, name: 'Skull & Bones', category: 'theme', colors: ['#222222', '#c1c1c1', '#1c1c1c', '#b8b8b8', '#090909'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x20, name: 'Witches Brew', category: 'theme', colors: ['#0f041f', '#028a1f', '#5c0dc9', '#0f051b', '#01ba20'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x21, name: 'Jack-O-Lantern', category: 'theme', colors: ['#231400', '#e44a01', '#fb7601', '#231400', '#e34101'], minFirmware: HALLOWEEN_FIRMWARE },
   { value: 0x0a, name: 'Cali Sunset', category: 'theme', colors: ['#eab308', '#f97316', '#ec4899'] },
   { value: 0x0b, name: 'Purple Haze', category: 'theme', colors: ['#a855f7', '#ec4899'] },
   { value: 0x0c, name: 'Northern Lights', category: 'theme', colors: ['#3b82f6', '#22c55e', '#a855f7', '#06b6d4'] },
@@ -94,6 +131,15 @@ export interface DeviceState {
   sessionMaxReached: boolean; // true if countdown hit 90 at any point this session
   maxExtensions: number; // max +10 presses allowed this session
   postConnectSyncing: boolean; // true for ~4s after connect — BLE stack still settling
+  // ---- this connection only -------------------------------------------
+  // Everything below is wiped the moment a connection starts or drops, so
+  // nothing read from one rig can ever be mistaken for the next one's. The
+  // social sync reads only these, never a cached copy.
+  connectionId: number;        // bumps on every connect AND every disconnect
+  linkSerial: string | null;   // c3 serial, received on this connection
+  linkName: string | null;     // advertised name, seen on this connection
+  linkA3: number;              // a3 packets received on this connection
+  linkFirmware: string | null; // Software Revision (0x2a28), e.g. "SW2-260929"
 }
 
 export const initialState: DeviceState = {
@@ -125,6 +171,11 @@ export const initialState: DeviceState = {
   sessionMaxReached: false,
   maxExtensions: 0,
   postConnectSyncing: false,
+  connectionId: 0,
+  linkSerial: null,
+  linkName: null,
+  linkA3: 0,
+  linkFirmware: null,
 };
 
 type StateCallback = (state: Partial<DeviceState>) => void;
@@ -132,6 +183,51 @@ type StateCallback = (state: Partial<DeviceState>) => void;
 class BluetoothService {
   private device: BluetoothDevice | null = null;
   private server: BluetoothRemoteGATTServer | null = null;
+  private _deviceSerial: string | null = null;
+
+  // Starts a clean slate for one connection. Called after notifications are
+  // wired (so a stale characteristic can't refill it) and before the b1 sync
+  // that makes the rig send its burst, and again on every disconnect.
+  private _connSeq = 0;
+  private resetLink(name: string | null = null) {
+    this._deviceSerial = null;
+    this.updateState({
+      connectionId: ++this._connSeq,
+      linkSerial: null,
+      linkName: name?.trim() || null,
+      linkA3: 0,
+      linkFirmware: null,
+      stats: null,
+    });
+  }
+
+  /**
+   * Reads the rig's firmware version (Software Revision, 0x2a28) once per
+   * connection, in the background: nothing in the connect flow waits for it.
+   * Only lands on the connection it was read for.
+   */
+  private readFirmware(): void {
+    const id = this.state.connectionId;
+    const server = this.server;
+    const attempt = async (tries: number): Promise<void> => {
+      try {
+        if (!server?.connected) return;
+        const svc = await server.getPrimaryService(DEVICE_INFO_SERVICE);
+        const ch = await svc.getCharacteristic(SOFTWARE_REVISION_CHAR);
+        const v = await ch.readValue();
+        const rev = new TextDecoder('utf-8').decode(v.buffer).replace(/\p{C}/gu, '').trim();
+        if (this.state.connectionId === id) this.updateState({ linkFirmware: rev || null });
+      } catch (e) {
+        // The rig can be busy right after connect; one retry, then give up.
+        if (tries > 0 && this.state.connectionId === id) {
+          await this.delay(2000);
+          return attempt(tries - 1);
+        }
+        console.warn('[BLE] could not read firmware version', e);
+      }
+    };
+    void attempt(1);
+  }
   private writeChar: BluetoothRemoteGATTCharacteristic | null = null;
   private notifyChar: BluetoothRemoteGATTCharacteristic | null = null;
   private _boundHandleNotification: (event: Event) => void;
@@ -149,6 +245,7 @@ class BluetoothService {
         this._postConnectTimer = null;
       }
       this.updateState({ connected: false, heating: false, deviceType: null, postConnectSyncing: false });
+      this.resetLink();
       if (this._userDisconnected) return;
       if (!this._autoConnectEnabled) return;
       this._foundLogPending = true;
@@ -264,6 +361,7 @@ class BluetoothService {
     if (document.visibilityState === 'visible' && this.state.connected && !this.server?.connected) {
       this.stopHealthCheck();
       this.updateState({ connected: false, heating: false, deviceType: null });
+      this.resetLink();
       if (this._userDisconnected) return;
       this._foundLogPending = true;
       this._scanning = false;
@@ -281,6 +379,7 @@ class BluetoothService {
       if (this.state.connected && !this.server?.connected) {
         this.stopHealthCheck();
         this.updateState({ connected: false, heating: false, deviceType: null });
+        this.resetLink();
         if (this._userDisconnected) return;
         this._foundLogPending = true;
         this._scanning = false;
@@ -410,6 +509,8 @@ class BluetoothService {
       const { write, notify } = await this.discoverService(storedType);
       this.writeChar = write;
       await this.setupNotifications(notify);
+      this.resetLink(this.device?.name ?? null);
+      this.readFirmware();
       // Detect device type from which service actually matched (don't blindly trust stale storedType)
       const detectedType = write.uuid === SWITCHGO_WRITE_UUID ? 'switchgo' : 'switch2';
       try { localStorage.setItem('switch2_device_type', detectedType); } catch (_) {}
@@ -439,6 +540,8 @@ class BluetoothService {
         if (this.state.connected || !this._scanning || this._pickerOpen || this._connecting) return;
         this._connecting = true;
         try {
+          await new Promise(r => setTimeout(r, AUTO_CONNECT_SETTLE_MS));
+          if (this.state.connected || !this._scanning || this._pickerOpen || this._userDisconnected) return;
           this.server = await switchDevice!.gatt!.connect();
           if (!this._scanning || this.state.connected) {
             disconnectServer();
@@ -512,6 +615,8 @@ class BluetoothService {
       const { write, notify } = await this.discoverService(storedType);
       this.writeChar = write;
       await this.setupNotifications(notify);
+      this.resetLink(this.device?.name ?? null);
+      this.readFirmware();
       // Reset counters before syncTime to avoid race (see connect())
       this._userDisconnected = false;
       this.updateState({ connected: true, deviceType: storedType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
@@ -535,7 +640,7 @@ class BluetoothService {
         filters: [
           { services: [targetUuid] },
         ],
-        optionalServices: [SWITCHGO_SERVICE_UUID, SERVICE_UUID],
+        optionalServices: [SWITCHGO_SERVICE_UUID, SERVICE_UUID, DEVICE_INFO_SERVICE],
       });
       this.setupDisconnectHandler(this.device);
 
@@ -545,6 +650,8 @@ class BluetoothService {
       const { write, notify } = await this.discoverService(deviceType);
       this.writeChar = write;
       await this.setupNotifications(notify);
+      this.resetLink(this.device?.name ?? null);
+      this.readFirmware();
       this._pickerOpen = false;
 
       // Reset counters BEFORE syncTime to avoid race where a9/a3 packets arrive
@@ -556,6 +663,10 @@ class BluetoothService {
 
       // Remember this device and type for future autoconnect
       try { localStorage.setItem('switch2_device_id', this.device.id); } catch (_) {}
+      try {
+        const n = this.device.name?.trim();
+        if (n) localStorage.setItem(`switch2_device_name_${deviceType}`, n);
+      } catch (_) {}
       try { localStorage.setItem('switch2_device_type', deviceType); } catch (_) {}
 
       return true;
@@ -577,6 +688,7 @@ class BluetoothService {
     this.stopHealthCheck();
     // Force UI update immediately before GATT disconnect fires
     this.updateState({ connected: false, heating: false, deviceType: null });
+    this.resetLink();
     if (this.server?.connected) {
       this.server.disconnect();
     }
@@ -599,23 +711,57 @@ class BluetoothService {
     if (data.length < 2) return;
     const cmd = data[0];
 
+    // c1/c2 = device name echo, c3 = serial, c4 = model. These arrive in the
+    // connect burst, mirroring the d1/d2/d3/d4 writes (c = d - 0x10, the same
+    // relationship b3/a3 and ba/aa have).
+    //
+    // This is the ONLY way to get the serial on the web. GATT 0x2a25 is on the
+    // Web Bluetooth blocklist, so Chrome hides it from getCharacteristics()
+    // entirely — but this is a vendor characteristic, which no blocklist
+    // covers. Confirmed by tapping the official web app's own BLE traffic.
+    if (cmd === 0xc3) {
+      // [c3, len, ...payload..., c3] — len counts the whole packet.
+      const end = Math.min(2 + Math.max(0, data[1] - 3), data.length - 1);
+      const serial = new TextDecoder()
+        .decode(data.subarray(2, end))
+        .replace(/\p{C}/gu, '')
+        .trim();
+      if (serial) {
+        this._deviceSerial = serial;
+        this.updateState({ linkSerial: serial });
+        try {
+          localStorage.setItem(
+            `switch2_device_serial_${this.state.deviceType ?? 'unknown'}`,
+            serial,
+          );
+        } catch { /* private mode */ }
+      }
+      return;
+    }
+
+
     if (cmd === 0xa9 && data.length >= 17) {
+      // Just changed a setting? The rig may still echo the old values for a
+      // moment; keep ours so the next b9 doesn't write the old ones back.
+      // Never on this connection's FIRST a9: until then ours are only the
+      // placeholders from before connect, and the rig's are the real ones.
+      const settingsEcho = this.settingsReceived && (Date.now() - this._lastSettingsAt) < this.SETTINGS_ECHO_MS;
       this.settingsReceived = true;
       const a9ReceivedCount = this.state.a9ReceivedCount + 1;
       const newProfile = data[3];
-      const lightMode = data[6];
+      const lightMode = settingsEcho ? this.state.lightMode : data[6];
       const isHeating = data[7] === 0xaa;
-      const autoShutOff = data[8];
+      const autoShutOff = settingsEcho ? this.state.autoShutOff : data[8];
       // data[9] = heat mode (confirmed by ESPHome YAML: x[9] is mode byte in a9)
       const a9Mode = data.length >= 10 ? data[9] : 0;
       const temperature = (data[10] << 8) | data[11];
       const countdown = data[13];
-      const haptic = data[14] === 0xaa;
+      const haptic = settingsEcho ? this.state.haptic : data[14] === 0xaa;
       const sessionExtend = data.length >= 16 ? data[15] : this.state.sessionExtend;
       const battery = data[16];
       const charging = data.length >= 18 ? data[17] === 0xaa : false;
       // Only update brightness from device if stealth mode is off
-      const brightness = (!this.stealthMode && data.length >= 19)
+      const brightness = (!this.stealthMode && !settingsEcho && data.length >= 19)
         ? data[18]
         : this.state.brightness;
 
@@ -684,9 +830,11 @@ class BluetoothService {
           if (this.state.profileTemps[newProfile]) {
             updates.targetTemp = this.state.profileTemps[newProfile];
           }
-          if (this.state.profileCustomCurves[newProfile]) {
-            updates.customCurve = this.state.profileCustomCurves[newProfile];
-          }
+          // Always assign, even when the new profile has no curve stored.
+          // The old code left customCurve holding the PREVIOUS profile's
+          // points, so switching to an empty Custom profile went on showing
+          // the curve you just came from.
+          updates.customCurve = this.state.profileCustomCurves[newProfile] ?? [];
         } else {
           updates.profile = newProfile;
         }
@@ -803,7 +951,11 @@ class BluetoothService {
       const profile = data[2];
       const temp = (data[3] << 8) | data[4];
       const profileTemps = { ...this.state.profileTemps, [profile]: temp };
-      const updates: Partial<DeviceState> = { profileTemps, a3ReceivedCount: this.state.a3ReceivedCount + 1 };
+      const updates: Partial<DeviceState> = {
+        profileTemps,
+        a3ReceivedCount: this.state.a3ReceivedCount + 1,
+        linkA3: this.state.linkA3 + 1,
+      };
 
       // Only update active targetTemp from device if we're NOT in hold.
       // During hold, targetTemp is owned by the hold and must not be overwritten.
@@ -869,18 +1021,54 @@ class BluetoothService {
     } catch (e) { console.error("BLE notification handler crashed:", e); }
   }
 
-  private buildB9(heat: boolean, extendCount: number): number[] {
-    // Per MD: only echo captured device settings once we've seen at least one a9 packet.
-    // Before that, use safe defaults so we don't clobber stealth mode or custom light settings.
-    const lightMode   = this.settingsReceived ? this.state.lightMode   : 0x1a;
-    const brightness  = this.settingsReceived ? this.state.brightness  : 50;
-    const haptic      = this.settingsReceived ? this.state.haptic      : true;
-    const autoShutOff = this.settingsReceived ? this.state.autoShutOff : 15;
+  /** How long after we change a setting an a9 still reporting the old value is ignored. */
+  private readonly SETTINGS_ECHO_MS = 1500;
+  private _lastSettingsAt = 0;
+
+  /**
+   * Resolves true once this connection's first a9 has arrived (so the rig's
+   * real settings are known), false if it doesn't within a few seconds or the
+   * connection changes. Normally instant: a9 is part of the connect burst.
+   */
+  private async settingsReady(timeoutMs = 3000): Promise<boolean> {
+    if (this.settingsReceived) return true;
+    const id = this.state.connectionId;
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      await this.delay(50);
+      if (!this.state.connected || this.state.connectionId !== id) return false;
+      if (this.settingsReceived) return true;
+    }
+    console.warn("[BLE] rig hasn't reported its settings yet; not sending b9 with guessed values");
+    return false;
+  }
+
+  /** The only way a b9 goes out. Waits for real settings, never guesses. */
+  private async writeB9(heat: boolean, extendCount: number, over: { profile?: number; brightness?: number } = {}): Promise<boolean> {
+    if (!(await this.settingsReady())) return false;
+    return this.write(this.buildB9(heat, extendCount, over));
+  }
+
+
+  /**
+   * Every b9 carries ALL the rig's settings (light mode, auto off, haptics,
+   * brightness) along with fire/profile. So a b9 can only be built from
+   * settings the rig itself reported on this connection (a9). There are no
+   * fallback values: guessing used to write auto off = 15 and the default
+   * light mode/haptics/brightness over the user's own settings whenever
+   * something (stealth fire's brightness on connect) wrote before the first
+   * a9 arrived. Callers go through writeB9(), which waits for that a9.
+   */
+  private buildB9(heat: boolean, extendCount: number, over: { profile?: number; brightness?: number } = {}): number[] {
+    const lightMode   = this.state.lightMode;
+    const brightness  = over.brightness ?? this.state.brightness;
+    const haptic      = this.state.haptic;
+    const autoShutOff = this.state.autoShutOff;
     // Clamp extend count 0-9 (matches official app behavior)
     const ec = Math.max(0, Math.min(9, extendCount || 0));
     return [
       0xb9, 0x14, 0x00,
-      this.state.profile || 1,
+      over.profile ?? (this.state.profile || 1),
       0x00, 0x01,
       lightMode,
       0x01,
@@ -930,6 +1118,85 @@ class BluetoothService {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
+  /**
+   * The rig's own stored name.
+   *
+   * Comes from the advertisement rather than a GATT read: the name lives in
+   * characteristic 0x2a00 of the Generic Access service (0x1800), and Web
+   * Bluetooth blocklists that service outright. device.name carries the same
+   * value, so there is nothing to gain by trying.
+   */
+  /**
+   * The rig's serial number, as it reports it over the vendor protocol.
+   *
+   * Captured from the c3 notification in the connect burst, NOT from GATT.
+   * The standard Serial Number String (0x2a25) is on the Web Bluetooth
+   * blocklist, so Chrome hides it from getCharacteristics() outright; the
+   * vendor packet is not blocklisted, and it is what the official web app
+   * reads too — confirmed by tapping its own BLE traffic.
+   *
+   * Unlike the advertised name this never changes, and unlike the MAC it is
+   * readable on web as well as native, which is what lets two identical rigs
+   * be told apart.
+   *
+   * Only ever hashed before it leaves the device — see socialDevices.
+   */
+  async getDeviceSerial(): Promise<string | null> {
+    // This connection's serial or nothing. Falling back to the copy saved for
+    // "the last rig of this type" is how a second Switch 2 used to inherit the
+    // first one's slot, and its stats with it.
+    return this._deviceSerial;
+  }
+
+  async getDeviceName(): Promise<string | null> {
+    // Keyed per rig type. One shared key meant connecting a Go overwrote the
+    // Switch 2's cached name, and a later auto-connect could then hand the
+    // wrong fingerprint to device matching.
+    const key = `switch2_device_name_${this.state.deviceType ?? 'unknown'}`;
+    const live = this.device?.name?.trim();
+    if (live) {
+      try { localStorage.setItem(key, live); } catch { /* ignore */ }
+      return live;
+    }
+    try {
+      return localStorage.getItem(key) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Renames the rig. Two packets 100ms apart, 29 characters total:
+   *   d1 0x14  [d1, 14, name[0..16]  (17 bytes), d1]
+   *   d2 0x0f  [d2, 0f, name[17..28] (12 bytes), d2]
+   * Characters past the end of the string zero-fill.
+   *
+   * The advertised name does not refresh until the rig reconnects, so the UI
+   * shows the new name optimistically rather than reading it straight back.
+   */
+  async setDeviceName(name: string): Promise<boolean> {
+    const chars = Array.from(name).slice(0, 29);
+    const at = (i: number) => chars[i] ? chars[i].charCodeAt(0) & 0xff : 0;
+
+    const first: number[] = [0xd1, 0x14];
+    for (let i = 0; i <= 16; i++) first.push(at(i));
+    first.push(0xd1);
+
+    const second: number[] = [0xd2, 0x0f];
+    for (let i = 17; i <= 28; i++) second.push(at(i));
+    second.push(0xd2);
+
+    const ok = await this.write(first);
+    if (!ok) return false;
+    await new Promise(r => setTimeout(r, 100));
+    const done = await this.write(second);
+    if (done) {
+      const key = `switch2_device_name_${this.state.deviceType ?? 'unknown'}`;
+      try { localStorage.setItem(key, name.slice(0, 29)); } catch { /* ignore */ }
+    }
+    return done;
+  }
+
   private async write(data: number[]): Promise<boolean> {
     if (!this.writeChar) return false;
 
@@ -975,16 +1242,13 @@ class BluetoothService {
     // Update UI with stored mode — do NOT send b5 (device already tracks mode per profile)
     const storedMode = this.state.profileModes[profile];
     if (storedMode) updates.heatMode = storedMode;
-    // Restore stored custom curve for this profile
-    if (this.state.profileCustomCurves[profile]) {
-      updates.customCurve = this.state.profileCustomCurves[profile];
-    }
+    // Restore stored custom curve for this profile, or clear it. Leaving the
+    // previous profile's points in place is what made the editor look stuck.
+    updates.customCurve = this.state.profileCustomCurves[profile] ?? [];
     // Stamp cooldown so a9 echoes reporting the old profile don't stomp our optimistic update
     this.profileChangedAt = Date.now();
     this.updateState(updates);
-    const pkt = this.buildB9(this.state.heating, this.state.sessionExtend);
-    pkt[3] = profile;
-    return this.write(pkt);
+    return this.writeB9(this.state.heating, this.state.sessionExtend, { profile });
   }
 
   async setHeatMode(mode: number): Promise<boolean> {
@@ -1067,7 +1331,7 @@ class BluetoothService {
     const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
     const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend, sessionMaxReached: this.state.sessionMaxReached, maxExtensions: this.state.maxExtensions };
     this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
-    const ok = await this.write(this.buildB9(true, 0));
+    const ok = await this.writeB9(true, 0);
     if (!ok) this.updateState(prevState);
     return ok;
   }
@@ -1076,7 +1340,7 @@ class BluetoothService {
     this._lastStopAt = Date.now();
     const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend };
     this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
-    const ok = await this.write(this.buildB9(false, 0));
+    const ok = await this.writeB9(false, 0);
     if (!ok) this.updateState(prevState);
     return ok;
   }
@@ -1090,25 +1354,22 @@ class BluetoothService {
       countdown: Math.min(90, this.state.countdown + 10),
       sessionExtend: newExtend,
     });
-    return this.write(this.buildB9(true, newExtend));
+    return this.writeB9(true, newExtend);
   }
 
   async fire(): Promise<boolean> {
-    return this.write(this.buildB9(!this.state.heating, this.state.sessionExtend));
+    return this.writeB9(!this.state.heating, this.state.sessionExtend);
   }
 
   // Stealth fire: temporarily use brightness=100 for the fire packet,
   // without updating the displayed brightness state
   async stealthFire(): Promise<boolean> {
-    const savedBrightness = this.state.brightness;
     this._lastStartAt = Date.now();
     const startHold = this.state.holdTime || 0;
     const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
-    this.state = { ...this.state, brightness: 100 };
     this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
-    const result = await this.write(this.buildB9(true, 0));
-    this.state = { ...this.state, brightness: savedBrightness };
-    return result;
+    // Full brightness for this one packet only; the shown brightness is untouched.
+    return this.writeB9(true, 0, { brightness: 100 });
   }
 
   // Enable/disable stealth mode — suppresses brightness updates from a9 notifications
@@ -1137,13 +1398,13 @@ class BluetoothService {
       this._holdActive = true;
       this.updateState({ holdActive: true, heatMode: 0xa1, targetTemp: lockTemp });
 
-      await this.write(this.buildB9(false, 0));               // stop heat
+      await this.writeB9(false, 0);               // stop heat
       await this.delay(500);
       await this.writeModePacket(0xa1);                      // switch to Steady
       await this.delay(200);
       await this.writeTempPacket(lockTemp, profile);         // set to current actual temp
       await this.delay(200);
-      await this.write(this.buildB9(true, 0));                // restart heat
+      await this.writeB9(true, 0);                // restart heat
     } else {
       this.holdEnteredAt = 0; // clear protection when exiting hold
       this._holdActive = false;
@@ -1153,7 +1414,7 @@ class BluetoothService {
 
       this.updateState({ holdActive: false, heatMode: prevMode, targetTemp: prevTemp });
 
-      await this.write(this.buildB9(false, 0));               // stop heat
+      await this.writeB9(false, 0);               // stop heat
       await this.delay(500);
       await this.writeModePacket(prevMode);                  // restore mode
       await this.delay(200);
@@ -1162,23 +1423,27 @@ class BluetoothService {
   }
 
   async setHaptic(enabled: boolean): Promise<boolean> {
+    this._lastSettingsAt = Date.now();
     this.updateState({ haptic: enabled });
-    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+    return this.writeB9(this.state.heating, this.state.sessionExtend);
   }
 
   async setBrightness(val: number): Promise<boolean> {
+    this._lastSettingsAt = Date.now();
     this.updateState({ brightness: val });
-    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+    return this.writeB9(this.state.heating, this.state.sessionExtend);
   }
 
   async setLightMode(val: number): Promise<boolean> {
+    this._lastSettingsAt = Date.now();
     this.updateState({ lightMode: val });
-    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+    return this.writeB9(this.state.heating, this.state.sessionExtend);
   }
 
   async setAutoShutOff(mins: number): Promise<boolean> {
+    this._lastSettingsAt = Date.now();
     this.updateState({ autoShutOff: mins });
-    return this.write(this.buildB9(this.state.heating, this.state.sessionExtend));
+    return this.writeB9(this.state.heating, this.state.sessionExtend);
   }
 
   async startClean(): Promise<boolean> {
