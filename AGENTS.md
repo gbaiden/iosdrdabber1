@@ -1,13 +1,13 @@
-# Dr. Dabber Switch 2 — Custom Web App
+# Dr. Dabber Switch 2 & Switch Go — Custom Web App
 
-Web Bluetooth controller for Dr. Dabber Switch 2 (and Switch Go). React + TypeScript + Vite, no backend.
+Web Bluetooth controller for Dr. Dabber Switch 2 and Switch Go. React + TypeScript + Vite, no backend.
 
 ## Quick Start
 
 ```bash
 npm run dev          # dev server
-npm run build        # build to testing/{version} (decimal: 0.1, 0.2...)
-npm run build:release # build to release/{version} (1.1, 1.2...)
+node scripts/build.mjs  # web build → testing/{version} (decimal: 0.1, 0.2...)
+node scripts/build-capacitor.mjs  # APK → android test/ + dist-updates/apks/
 ```
 
 Version state persisted in `scripts/build-state.json`.
@@ -38,10 +38,19 @@ scripts/
 ## BLE Protocol
 
 ### Service & Characteristics
-- Service: `0000fee7-0000-1000-8000-00805f9b34fb` (Telink)
+
+**Switch 2:**
+- Advertised & Service: `0000fee7-0000-1000-8000-00805f9b34fb` (Telink)
 - Write: `0000fec1-0000-1000-8000-00805f9b34fb`
 - Notify: `0000fec2-0000-1000-8000-00805f9b34fb`
-- Switch Go uses different UUIDs (see `discoverService()` in bluetooth.ts)
+
+**Switch Go (confirmed via BLE probe):**
+- Advertised: `000055e4-0000-1000-8000-00805f9b34fb` (for Chrome picker filtering)
+- Internal Service: `55535343-fe7d-4ae5-8fa9-9fafd205e455` (Skrunk)
+- Write: `49535343-8841-43f4-a8d4-ecbe34729bb3` (Official app char)
+- Notify: `49535343-1e4d-4bd9-ba61-23c647249616` (Official app char)
+
+The Go advertises on `000055e4-...` but the actual GATT service is `55535343-...`. The 5-combo brute-force `discoverService()` was replaced with a direct device-type-aware call (no guessing).
 
 ### Write Commands (all fire-and-forget via serialized promise queue)
 
@@ -134,6 +143,7 @@ No CRC on individual packets. The device validates packet well-formedness by che
 - **Optimistic fire/stop**: `startHeat()`, `stopHeat()`, and `stealthFire()` update `heating` state BEFORE the BLE write completes. The UI flips instantly instead of waiting ~1.5s for the device a9 echo. `handleFire` in App.tsx is also fire-and-forget (no `await`).
 - **Stealth toggle non-blocking**: `handleToggleStealthFire` does not `await` `setBrightness()` — the brightness BLE write is fire-and-forget so the fire button is never blocked.
 - **Auto-connect guarded by `_scanning` flag**: `startBackgroundScan()` checks `autoconnect` localStorage BEFORE setting `_scanning = true`. `_runScanLoop()` sets `_scanning = false` on early exit. Device-discovery loop also checks `_pickerOpen` and `_userDisconnected` (was only checked in GATT connection loop). Toggle-ON calls `startBackgroundScan()`.
+- **Auto-connect localStorage check**: Uses `!== '1'` (not `=== '0'`) so that a missing key (null/never toggled) is treated as OFF. All 6 guard points in `bluetooth.ts` use this pattern. The App UI initializes the toggle to `false` when the key doesn't exist.
 - **Lazy-loaded drawers**: StatsDrawer, LightDrawer, and ProfileShare use `React.lazy` + `Suspense` — their code loads on first open, not on page load. Main chunk ~3.4% smaller.
 - **React.memo on DeviceCurvePanel**: skips re-renders when props haven't changed.
 - **Profile share codec**: 19 bits per profile (9-bit temp-300, 7-bit hold, 3-bit mode) packed into 12-byte main block. Curve points: 2 bytes each (9-bit tempF-250, 7-bit timeSecs), preceded by count byte (variable-length format, no padding). Legacy 12-byte fixed format also supported for backward compat.
@@ -141,10 +151,10 @@ No CRC on individual packets. The device validates packet well-formedness by che
 ## Known Gotchas & Bugs
 
 - **0° readings / 0% battery**: Device FW occasionally reports zero values. Ignore and keep last valid readings.
-- **`setProfileTemperature` clamps at 600°F max** (line 1148), while all other temp setters clamp at 650°F. This is intentional — the device's per-profile temp setting seems capped at 600.
 - **150ms delays in `handleImportProfile`** (App.tsx line 188-199): Rapid sequential b3 → b5 → b7 → ba/bb writes can corrupt device data if too fast.
 - **Auto-connect requires Chrome flags**: `chrome://flags/#enable-web-bluetooth-new-permissions-backend` + `chrome://flags/#enable-experimental-web-platform-features`. Without these, `navigator.bluetooth.getDevices()` returns nothing.
 - **`_scanning` flag**: `startBackgroundScan()` now checks `autoconnect` localStorage before setting `_scanning = true`. If the flag gets stuck at `true` (e.g., from an early return), toggle auto-connect OFF→ON to reset it.
+- **Switch Go UUID probe**: Confirmed via `switch-go-uuid-test.html` standalone page. The Go advertises `000055e4-...` but uses `55535343-...` service + `49535343-...` chars. Does NOT expose the advertised UUID as a real GATT service. Device explorer page still at project root for future re-testing.
 - **Celsius byte overflow**: The C byte in curve points overflows above ~536°F (282°C), but the device reads temp from Fahrenheit bytes only, so this is cosmetic. The codec still writes it correctly.
 - **Write queue**: All commands serialize through `writeQueue` — be careful not to skip it for bulk writes.
 - **Hold protection**: 3s guard after hold entry ignores notification-driven hold exit (the entry sequence does stop→mode→temp→start, which could prematurely cancel hold).
@@ -257,12 +267,14 @@ The plugin (`ApkInstallerPlugin.java`):
 5. Calls `ApkInstaller.install()` which triggers the native Android package installer
 6. User taps Install → app updates → next launch sees no update prompt
 
-`latest.json` schema:
+`latest.json` schema (current: versionCode 6, versionName 1.1.4):
 ```json
-{ "versionCode": 4, "versionName": "1.1.2",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.1.2.apk",
+{ "versionCode": 6, "versionName": "1.1.4",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.1.4.apk",
   "changelog": "..." }
 ```
+
+Must keep `versionCode` and `versionName` in sync with `capacitor/android/app/build.gradle`. If they drift, the update loop triggers every launch.
 
 ## BLE on Capacitor (Web vs Native)
 
@@ -280,6 +292,7 @@ Single `drawable/splash.png` (cat icon from `public/pfp.webp`, resized to 1080×
 
 ## Known Gotchas (Capacitor)
 
+- **Switch Go UUIDs**: Capacitor's `bluetooth-capacitor.ts` was using wrong char UUIDs (`5833ff02-...` / `5833ff03-...`) for Switch Go. Fixed to `49535343-8841-...` / `49535343-1e4d-...` (confirmed via BLE probe). Service UUID was correct.
 - **Plugin registration**: Custom native plugins must be added to `initialPlugins` list in `MainActivity.onCreate()` BEFORE `super.onCreate()`. Adding via `registerPlugin()` after super does nothing — the bridge builder is already consumed.
 - **capacitor.plugins.json**: Auto-generated by `npx cap sync`, lists only npm plugins. Custom source plugins added via `initialPlugins` take precedence.
 - **Splash theme**: Don't use `Theme.SplashScreen` parent on the main activity — Sony Xperia launcher hides the app.

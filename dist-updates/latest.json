@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.1.2",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.1.2.apk",
-  "changelog": "• Fixed in-app updater — APKs now install without opening Chrome\n• +10 button reworked: hidden when under 10s from max, capped by hold time, locked after reaching 90°C\n• Fire/Stop button no longer flickers off from +10 packet echoes\n• stealthFire() now properly resets session state\n• Fixed disconnect war between device and app on reconnection\n• Health check and visibility handlers use same disconnect guard\n• Cat icon splash screen on launch\n• Fixed app not appearing in launcher on some devices (Sony Xperia)"
+  "versionCode": 25,
+  "versionName": "1.2.17",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.2.17.apk",
+  "changelog": "• Profile and fire buttons now match each profile's color\n• Redesigned custom curve editor\n• Moved the share button so it no longer breaks the layout on small screens\n• Improved scaling across more screen sizes\n• No longer requires location permission on newer Android versions\n• Fixed +10s so it engages when you fire from the device itself\n• Text fields now replace text when entering new values"
 }
