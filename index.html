@@ -32,7 +32,27 @@
     <meta name="twitter:image" content="https://switch.skrunk.org/og-image.png" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Plain HTML for search engines and AI crawlers, which mostly don't run
+           JavaScript. React replaces all of this the moment the app loads, so
+           people only see it for an instant, if at all. Keep it true: it's
+           what the site gets described as. -->
+      <main class="seo-fallback" style="max-width:640px;margin:0 auto;padding:32px 20px;color:#e8e8ea;font-family:system-ui,sans-serif;line-height:1.5">
+        <h1>Skrunk's Switch Controller</h1>
+        <p>A free, unofficial app for controlling the <strong>Dr. Dabber Switch 2</strong> and <strong>Dr. Dabber Switch Go</strong> over Bluetooth, right from your browser or Android phone. No account, no tracking, no ads. Made by Skrunkle. Not affiliated with Dr. Dabber.</p>
+        <h2>What it does</h2>
+        <ul>
+          <li>Set temperature, hold time and heat mode (Steady, Ascent, Descent, Valley, Hill, Custom) for all 5 profiles</li>
+          <li>Custom heat curve editor with up to 6 points, shape locking and timing stretch</li>
+          <li>Share or import any single profile with a share code</li>
+          <li>Lights, stealth mode, cleaning assist and device stats</li>
+          <li>Optional Social tab: friends, leaderboards and copying friends' profiles, with no email or sign up</li>
+        </ul>
+        <h2>Where it works</h2>
+        <p>Chrome and Edge on desktop, and Chrome on Android. On iPhone and iPad it works in the Bluefy browser. There's also an Android app at <a href="https://apk.skrunk.org/" style="color:#c084fc">apk.skrunk.org</a>.</p>
+        <noscript><p><strong>This app needs JavaScript and Bluetooth to run.</strong></p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
     <!-- Buy Me a Coffee widget -->
     <script data-name="BMC-Widget" data-cfasync="false"
