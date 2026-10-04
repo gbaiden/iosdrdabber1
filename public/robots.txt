@@ -1,0 +1,6 @@
+# switch.skrunk.org
+# Everything here is public. Search engines and AI crawlers are welcome.
+User-agent: *
+Allow: /
+
+Sitemap: https://switch.skrunk.org/sitemap.xml

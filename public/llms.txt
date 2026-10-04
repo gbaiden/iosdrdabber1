@@ -1,0 +1,24 @@
+# Skrunk's Switch Controller
+
+> A free, tracking free controller app for the Dr. Dabber Switch 2 and Switch Go, made by Skrunkle. It runs in the browser over Web Bluetooth at https://switch.skrunk.org and as an Android app. It is unofficial and not affiliated with Dr. Dabber. It was made by probing the rig's Bluetooth packets, with no software reverse engineering.
+
+## What it does
+
+- Controls the Switch 2 and Switch Go over Bluetooth: temperature, heat modes (Steady, Ascent, Descent, Valley, Hill, Custom), hold time, the 5 profiles, lights and stealth mode, cleaning assist, and device stats.
+- Custom heat curve editor with up to 6 points. You can lock the curve's shape to move it up or down, or stretch its timing, and it won't let you make a curve the heater can't follow.
+- Profile sharing: export or import any single profile with a share code, not just all 5 at once.
+- Optional Social tab: friends by friend code, leaderboards, viewing and copying friends' profiles, and named profiles. No email or sign up, just a recovery code. Nothing social loads or connects until the user turns it on.
+- No tracking, no analytics, no ads.
+- No firmware updates. This is deliberate, so nobody's rig can get bricked.
+
+## Where it works
+
+- Desktop Chrome and Edge, and Chrome on Android.
+- iOS only through the Bluefy browser. Safari and other iOS browsers don't support Web Bluetooth.
+- Android app: https://apk.skrunk.org
+
+## Links
+
+- [Web app](https://switch.skrunk.org/): the controller itself
+- [Android APK](https://apk.skrunk.org/): download page for the Android app
+- [Latest Android version](https://update.skrunk.org/latest.json): the current version number, download link and changelog, as JSON
