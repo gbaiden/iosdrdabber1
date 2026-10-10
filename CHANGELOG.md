@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+### Fixed
+- The description meant for search engines flashed on screen for a moment every time the app opened, and the page flashed white before the dark theme loaded. Both are gone.
+
 ## 1.3.1
 
 ### New

@@ -1,6 +1,6 @@
 {
-  "versionCode": 27,
-  "versionName": "1.3.1",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.1.apk",
-  "changelog": "• Auto connect actually works in the app now\n• Stays connected in the background (shows a small notification while it does)\n• Low battery warning also comes as a phone notification when the app is in the background\n• Progress ring around the fire button while a session runs\n• Fixed + and − not working right in °C"
+  "versionCode": 28,
+  "versionName": "1.3.2",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.2.apk",
+  "changelog": "• Fixed text flashing on screen for a moment when the app opens"
 }
