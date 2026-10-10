@@ -297,22 +297,30 @@ class CapacitorBluetoothService {
   }
 
   // ===== Auto-connect =====
-  // No scanning needed on native: the last rig's id is saved on every manual
-  // connect (a MAC address on Android, a per-phone UUID on iOS), so this just
-  // keeps trying that id until it answers. Runs while the toggle is on and
-  // nothing else owns the connection; stops on connect, toggle off, a manual
-  // Disconnect, or while the connect picker is open.
+  // Same rule as the web build: scan for the saved rig, and once it shows up
+  // advertising, wait AUTO_CONNECT_SETTLE_MS before connecting. A rig that was
+  // just switched on (or just dropped) advertises before it is ready to take a
+  // connection. Manual connects skip the wait.
+  //
+  // The saved id is a MAC address on Android and a per-phone UUID on iOS; both
+  // are what a scan result reports, so matching on it is exact. Runs while the
+  // toggle is on and nothing else owns the connection; stops on connect,
+  // toggle off, a manual Disconnect, or while the connect picker is open.
   private _autoConnectEnabled = false;
   private _autoLoopRunning = false;
   private _autoAttemptRunning = false;
   private _autoTimer: number | null = null;
   private _pickerOpen = false;
-  private static readonly AUTO_RETRY_MS = 4000;
+  private _scanActive = false;
+  private _scanUnsupported = false;
+  private static AUTO_CONNECT_SETTLE_MS = 2000;
+  // Only used if scanning is unavailable: blind connect attempts this far apart.
+  private static AUTO_RETRY_MS = 4000;
 
   setAutoConnectEnabled(enabled: boolean): void {
     this._autoConnectEnabled = enabled;
     if (enabled) this._startAutoLoop();
-    else this._stopAutoLoop();
+    else void this._stopAutoLoop();
   }
 
   startBackgroundScan(): void {
@@ -320,7 +328,7 @@ class CapacitorBluetoothService {
   }
 
   stopBackgroundScan(): void {
-    this._stopAutoLoop();
+    void this._stopAutoLoop();
   }
 
   private _autoShouldRun(): boolean {
@@ -331,21 +339,60 @@ class CapacitorBluetoothService {
       && !!localStorage.getItem('switch2_device_id');
   }
 
-  private _startAutoLoop(delayMs = 0) {
+  private _startAutoLoop() {
     if (this._autoLoopRunning || !this._autoShouldRun()) return;
     this._autoLoopRunning = true;
-    this._scheduleAutoAttempt(delayMs);
+    void this._watchForRig();
   }
 
-  private _stopAutoLoop() {
+  private async _stopAutoLoop(): Promise<void> {
     this._autoLoopRunning = false;
     if (this._autoTimer !== null) {
       clearTimeout(this._autoTimer);
       this._autoTimer = null;
     }
+    await this._stopScan();
   }
 
-  private _scheduleAutoAttempt(delayMs: number) {
+  private async _stopScan(): Promise<void> {
+    if (!this._scanActive) return;
+    this._scanActive = false;
+    try { await BleClient.stopLEScan(); } catch { /* ignore */ }
+  }
+
+  // Scan until the saved rig advertises, then hand off to the settle wait.
+  private async _watchForRig() {
+    if (!this._autoLoopRunning) return;
+    if (!this._autoShouldRun()) { this._autoLoopRunning = false; return; }
+    const storedId = localStorage.getItem('switch2_device_id');
+    if (this._scanUnsupported) {
+      this._settleThenConnect(CapacitorBluetoothService.AUTO_RETRY_MS);
+      return;
+    }
+    try {
+      await BleClient.initialize({ androidNeverForLocation: true });
+      if (!this._autoLoopRunning) return;
+      let seen = false;
+      this._scanActive = true;
+      await BleClient.requestLEScan(
+        { services: [SERVICE_UUID, SWITCHGO_ADVERTISED_UUID] },
+        (result) => {
+          if (seen || !this._autoLoopRunning || result.device.deviceId !== storedId) return;
+          seen = true;
+          void this._stopScan();
+          this._settleThenConnect(0);
+        },
+      );
+    } catch {
+      // No scanning (permission, adapter): fall back to spaced-out blind
+      // connects, which still wait out the settle time each round.
+      this._scanActive = false;
+      this._scanUnsupported = true;
+      this._settleThenConnect(CapacitorBluetoothService.AUTO_RETRY_MS);
+    }
+  }
+
+  private _settleThenConnect(extraDelayMs: number) {
     if (this._autoTimer !== null) clearTimeout(this._autoTimer);
     this._autoTimer = window.setTimeout(async () => {
       this._autoTimer = null;
@@ -353,8 +400,13 @@ class CapacitorBluetoothService {
       if (!this._autoShouldRun()) { this._autoLoopRunning = false; return; }
       const ok = await this.tryAutoConnect();
       if (ok || !this._autoLoopRunning) { this._autoLoopRunning = false; return; }
-      this._scheduleAutoAttempt(CapacitorBluetoothService.AUTO_RETRY_MS);
-    }, delayMs);
+      // It didn't take. Go back to watching, so the next try again waits for
+      // a fresh advert plus the full settle time.
+      this._autoTimer = window.setTimeout(() => {
+        this._autoTimer = null;
+        void this._watchForRig();
+      }, 1000);
+    }, extraDelayMs + CapacitorBluetoothService.AUTO_CONNECT_SETTLE_MS);
   }
 
   private _startPostConnectTimer() {
@@ -437,7 +489,8 @@ class CapacitorBluetoothService {
 
   async connect(deviceType: 'switch2' | 'switchgo'): Promise<boolean> {
     this._pickerOpen = true;
-    this._stopAutoLoop();
+    // The picker scans too; ours has to be off first.
+    await this._stopAutoLoop();
     try {
       await BleClient.initialize({ androidNeverForLocation: true });
       this.setDeviceUuids(deviceType);
@@ -483,7 +536,7 @@ class CapacitorBluetoothService {
     } finally {
       this._pickerOpen = false;
       // Picker cancelled or failed: go back to waiting for the saved rig.
-      if (!this.state.connected) this._startAutoLoop(CapacitorBluetoothService.AUTO_RETRY_MS);
+      if (!this.state.connected) this._startAutoLoop();
     }
   }
 
@@ -499,8 +552,9 @@ class CapacitorBluetoothService {
     this.updateState({ connected: false, heating: false, deviceType: null, postConnectSyncing: false });
     this.deviceName = null;
     this.resetLink();
-    // Rig dropped on its own (died, out of range): wait for it to come back.
-    this._startAutoLoop(1500);
+    // Rig dropped on its own (died, out of range): watch for it to come back.
+    // The settle wait applies from the moment it is seen again.
+    this._startAutoLoop();
   }
 
   private async setupNotifications() {
@@ -517,7 +571,7 @@ class CapacitorBluetoothService {
 
   async disconnect(): Promise<void> {
     this._userDisconnected = true;
-    this._stopAutoLoop();
+    await this._stopAutoLoop();
     if (this.deviceId) {
       try { await BleClient.stopNotifications(this.deviceId, this.svcUuid, this.notifyUuid); } catch { /* ignore */ }
       try { await BleClient.disconnect(this.deviceId); } catch { /* ignore */ }
