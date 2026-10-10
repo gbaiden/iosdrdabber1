@@ -296,17 +296,65 @@ class CapacitorBluetoothService {
     }
   }
 
-  setAutoConnectEnabled(_enabled: boolean): void {
-    // no-op
+  // ===== Auto-connect =====
+  // No scanning needed on native: the last rig's id is saved on every manual
+  // connect (a MAC address on Android, a per-phone UUID on iOS), so this just
+  // keeps trying that id until it answers. Runs while the toggle is on and
+  // nothing else owns the connection; stops on connect, toggle off, a manual
+  // Disconnect, or while the connect picker is open.
+  private _autoConnectEnabled = false;
+  private _autoLoopRunning = false;
+  private _autoAttemptRunning = false;
+  private _autoTimer: number | null = null;
+  private _pickerOpen = false;
+  private static readonly AUTO_RETRY_MS = 4000;
+
+  setAutoConnectEnabled(enabled: boolean): void {
+    this._autoConnectEnabled = enabled;
+    if (enabled) this._startAutoLoop();
+    else this._stopAutoLoop();
   }
 
   startBackgroundScan(): void {
-    // Capacitor: periodic retry with stored deviceId is handled in tryAutoConnect
-    // No persistent scan needed — connection by stored address is sufficient
+    this._startAutoLoop();
   }
 
   stopBackgroundScan(): void {
-    // no-op
+    this._stopAutoLoop();
+  }
+
+  private _autoShouldRun(): boolean {
+    return this._autoConnectEnabled
+      && !this._userDisconnected
+      && !this._pickerOpen
+      && !this.state.connected
+      && !!localStorage.getItem('switch2_device_id');
+  }
+
+  private _startAutoLoop(delayMs = 0) {
+    if (this._autoLoopRunning || !this._autoShouldRun()) return;
+    this._autoLoopRunning = true;
+    this._scheduleAutoAttempt(delayMs);
+  }
+
+  private _stopAutoLoop() {
+    this._autoLoopRunning = false;
+    if (this._autoTimer !== null) {
+      clearTimeout(this._autoTimer);
+      this._autoTimer = null;
+    }
+  }
+
+  private _scheduleAutoAttempt(delayMs: number) {
+    if (this._autoTimer !== null) clearTimeout(this._autoTimer);
+    this._autoTimer = window.setTimeout(async () => {
+      this._autoTimer = null;
+      if (!this._autoLoopRunning) return;
+      if (!this._autoShouldRun()) { this._autoLoopRunning = false; return; }
+      const ok = await this.tryAutoConnect();
+      if (ok || !this._autoLoopRunning) { this._autoLoopRunning = false; return; }
+      this._scheduleAutoAttempt(CapacitorBluetoothService.AUTO_RETRY_MS);
+    }, delayMs);
   }
 
   private _startPostConnectTimer() {
@@ -323,15 +371,32 @@ class CapacitorBluetoothService {
   async tryAutoConnect(): Promise<boolean> {
     const storedId = localStorage.getItem('switch2_device_id');
     const storedType = localStorage.getItem('switch2_device_type') as 'switch2' | 'switchgo' | null;
-    if (!storedId) return false;
-
+    if (!storedId || this.state.connected || this._autoAttemptRunning) return false;
+    this._autoAttemptRunning = true;
+    // Until this attempt adopts the link, its disconnect events belong to no
+    // one: letting go of it below must not wipe a connection the picker made.
+    let adopted = false;
+    const onDisconnect = () => { if (adopted) this.handleDisconnect(); };
     try {
       await BleClient.initialize({ androidNeverForLocation: true });
       this.setDeviceUuids(storedType || 'switch2');
-
-      // On Android, connect directly by MAC address.
-      // On iOS, this will fail if the peripheral isn't cached anymore.
-      await BleClient.connect(storedId, () => this.handleDisconnect(), { timeout: 5000 });
+      try {
+        // Android: connect straight to the saved MAC address.
+        await BleClient.connect(storedId, onDisconnect, { timeout: 5000 });
+      } catch {
+        // iOS only knows a peripheral it has seen this launch. getDevices
+        // retrieves it by its saved id, then the connect can go ahead.
+        const devices = await BleClient.getDevices([storedId]);
+        if (devices.length === 0) return false;
+        await BleClient.connect(storedId, onDisconnect, { timeout: 5000 });
+      }
+      // The picker opened or the user gave up while this was in flight:
+      // they own the connection now, so let go of this one.
+      if (this._pickerOpen || this._userDisconnected || !this._autoConnectEnabled) {
+        try { await BleClient.disconnect(storedId); } catch { /* ignore */ }
+        return false;
+      }
+      adopted = true;
       this.deviceId = storedId;
       this.deviceType = storedType || 'switch2';
       // No scan on this path, so no name. Never reuse the last rig's.
@@ -339,31 +404,22 @@ class CapacitorBluetoothService {
       await this.setupNotifications();
       this.resetLink(null);
       this.readFirmware();
-      this._userDisconnected = false;
       this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this._startPostConnectTimer();
       await this.syncTime();
       return true;
     } catch {
-      // Try iOS retrieve + reconnect
-      try {
-        const devices = await BleClient.getDevices([storedId]);
-        if (devices.length === 0) return false;
-        await BleClient.connect(storedId, () => this.handleDisconnect(), { timeout: 5000 });
-        this.deviceId = storedId;
-        this.deviceType = storedType || 'switch2';
-        this.deviceName = null;
-        await this.setupNotifications();
-        this.resetLink(null);
-        this.readFirmware();
-        this._userDisconnected = false;
-        this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
-        this._startPostConnectTimer();
-        await this.syncTime();
-        return true;
-      } catch {
-        return false;
+      // Connected but setup failed: drop it so the next attempt starts clean.
+      if (adopted) {
+        adopted = false;
+        try { await BleClient.disconnect(storedId); } catch { /* ignore */ }
+        this.deviceId = null;
+        this.deviceType = null;
+        this.updateState({ connected: false, deviceType: null, postConnectSyncing: false });
       }
+      return false;
+    } finally {
+      this._autoAttemptRunning = false;
     }
   }
 
@@ -380,6 +436,8 @@ class CapacitorBluetoothService {
   }
 
   async connect(deviceType: 'switch2' | 'switchgo'): Promise<boolean> {
+    this._pickerOpen = true;
+    this._stopAutoLoop();
     try {
       await BleClient.initialize({ androidNeverForLocation: true });
       this.setDeviceUuids(deviceType);
@@ -422,6 +480,10 @@ class CapacitorBluetoothService {
       this.deviceId = null;
       this.deviceType = null;
       return false;
+    } finally {
+      this._pickerOpen = false;
+      // Picker cancelled or failed: go back to waiting for the saved rig.
+      if (!this.state.connected) this._startAutoLoop(CapacitorBluetoothService.AUTO_RETRY_MS);
     }
   }
 
@@ -437,6 +499,8 @@ class CapacitorBluetoothService {
     this.updateState({ connected: false, heating: false, deviceType: null, postConnectSyncing: false });
     this.deviceName = null;
     this.resetLink();
+    // Rig dropped on its own (died, out of range): wait for it to come back.
+    this._startAutoLoop(1500);
   }
 
   private async setupNotifications() {
@@ -453,6 +517,7 @@ class CapacitorBluetoothService {
 
   async disconnect(): Promise<void> {
     this._userDisconnected = true;
+    this._stopAutoLoop();
     if (this.deviceId) {
       try { await BleClient.stopNotifications(this.deviceId, this.svcUuid, this.notifyUuid); } catch { /* ignore */ }
       try { await BleClient.disconnect(this.deviceId); } catch { /* ignore */ }
