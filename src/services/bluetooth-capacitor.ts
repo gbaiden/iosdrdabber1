@@ -358,11 +358,8 @@ class CapacitorBluetoothService {
     // Keep the app alive while looking, so the rig is found with the app off
     // screen too (Android; a no-op elsewhere or if it's already running).
     keepAliveLooking();
-    // iPhone off screen: the loop's timers won't run, hand it to iOS.
-    if (this._isIos && !this._appActive) {
-      void this._startPendingConnect();
-      return;
-    }
+    // iPhone off screen: no background scanning.
+    if (this._isIos && !this._appActive) return;
     // Still inside the post-drop wait: come back when it's over. Whoever
     // asks to start the loop meanwhile (settings sync, a cancelled picker)
     // lands here too, so nothing can skip the wait.
@@ -382,7 +379,6 @@ class CapacitorBluetoothService {
 
   private async _stopAutoLoop(): Promise<void> {
     this._autoLoopRunning = false;
-    this._cancelPendingConnect();
     if (this._dropWaitTimer !== null) {
       clearTimeout(this._dropWaitTimer);
       this._dropWaitTimer = null;
@@ -526,60 +522,17 @@ class CapacitorBluetoothService {
     }
   }
 
-  // ===== iOS: auto-connect while the app is off screen =====
-  // iOS pauses the app's JS soon after it leaves the screen, so the scan +
-  // timers loop above can't run there. Instead, on leaving the app, iOS is
-  // handed a connect request with no practical deadline: CoreBluetooth holds
-  // it and connects the moment the rig advertises, waking the app (needs the
-  // bluetooth-central background mode). That connect is immediate, so the
-  // settle and post-drop waits only apply while the app is on screen: coming
-  // back with the rig still missing cancels the request and the normal loop,
-  // waits included, takes over again.
-  private static PENDING_CONNECT_MS = 6 * 60 * 60 * 1000;
+  // ===== iOS: no auto-connect while the app is off screen =====
+  // On iPhone the auto-connect loop (scan, waits, connect) only runs while
+  // the app is on screen: leaving the app stops it, coming back starts it
+  // again, waits included. An already connected rig stays connected.
   private _isIos = Capacitor.getPlatform() === 'ios';
   private _appActive = true;
-  private _pendingGen = 0;
-  private _pendingActive = false;
 
   private _onAppState(active: boolean) {
     this._appActive = active;
-    if (!active) {
-      if (!this._autoShouldRun()) return;
-      void this._stopAutoLoop();
-      void this._startPendingConnect();
-    } else {
-      if (this._pendingActive && !this.state.connected) this._cancelPendingConnect();
-      this._startAutoLoop();
-    }
-  }
-
-  private async _startPendingConnect() {
-    if (this._pendingActive || !this._autoShouldRun()) return;
-    this._pendingActive = true;
-    const gen = ++this._pendingGen;
-    let ok = false;
-    try {
-      ok = await this._connectSaved(CapacitorBluetoothService.PENDING_CONNECT_MS, () => gen === this._pendingGen);
-    } finally {
-      if (gen === this._pendingGen) {
-        this._pendingActive = false;
-        // Failed (rig refused, timed out): go again, as a background request
-        // if still off screen or the normal loop if back in the app.
-        if (!ok && !this.state.connected) window.setTimeout(() => this._startAutoLoop(), 2000);
-      }
-    }
-  }
-
-  private _cancelPendingConnect() {
-    if (!this._pendingActive) return;
-    this._pendingGen++;           // orphan the waiting call
-    this._pendingActive = false;
-    const id = localStorage.getItem('switch2_device_id');
-    // The plugin's disconnect() skips a link that isn't up yet, so it can't
-    // cancel this. A new connect with a 1ms timeout replaces the pending one
-    // and its timeout cancels the connection natively (bluetooth-le 8.x,
-    // DeviceManager.setConnectionTimeout -> cancelConnect).
-    if (id) BleClient.connect(id, undefined, { timeout: 1 }).catch(() => {});
+    if (!active) void this._stopAutoLoop();
+    else this._startAutoLoop();
   }
 
   private setDeviceUuids(type: 'switch2' | 'switchgo') {
