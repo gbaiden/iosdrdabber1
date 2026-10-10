@@ -27,12 +27,12 @@
       },
       "versions": [
         {
-          "version": "1.3.0",
-          "buildVersion": "26",
+          "version": "1.3.1",
+          "buildVersion": "27",
           "date": "2026-10-10",
-          "localizedDescription": "• New Social tab (optional): friends, leaderboards and shared profiles\n• Copy any single profile from a friend onto your rig\n• Name your profiles\n• Full redesign\n• Faster connecting\n• Custom curve editor: lock the shape, stretch the timing, smooth zoom\n• Deals are now in the app\n• Halloween light modes for October\n• Fixed auto off resetting to 15 minutes\n• Fixed some share codes decoding wrong",
-          "downloadURL": "https://update.skrunk.org/ios/skrunkcontrollerv1.3.0.ipa",
-          "size": 3971807,
+          "localizedDescription": "• First iPhone release!\n• Everything from the Android app: profiles, custom curves, hold, light modes, stats, share codes and Social\n• Auto connects when you open the app\n• Progress ring around the fire button while a session runs\n• Fixed + and − not working right in °C",
+          "downloadURL": "https://update.skrunk.org/ios/skrunkcontrollerv1.3.1.ipa",
+          "size": 4034786,
           "minOSVersion": "15.0"
         }
       ]
