@@ -9,12 +9,20 @@
     .box { text-align: center; padding: 40px; }
     h1 { font-size: 24px; margin-bottom: 8px; }
     p { color: #888; font-size: 14px; }
+    .btn { display: inline-block; padding: 10px 16px; border-radius: 10px; background: #222; border: 1px solid #333; color: #eee; text-decoration: none; font-size: 14px; }
   </style>
 </head>
 <body>
   <div class="box">
     <h1>Skrunk Switch Controller</h1>
     <p>Update server — <code>latest.json</code> is at <a href="/latest.json" style="color:#4af">/latest.json</a></p>
+    <h2 style="font-size:18px;margin:28px 0 10px">iPhone</h2>
+    <p>Add the source to get the app and its updates:</p>
+    <p style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      <a class="btn" href="altstore://source?url=https://update.skrunk.org/altstore.json">Add to AltStore</a>
+      <a class="btn" href="sidestore://source?url=https://update.skrunk.org/altstore.json">Add to SideStore</a>
+    </p>
+    <p>Source URL: <code>https://update.skrunk.org/altstore.json</code></p>
   </div>
 </body>
 </html>
