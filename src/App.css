@@ -2825,3 +2825,12 @@ html.hw .fire-btn, html.hw .fire-btn-heating { position: relative; z-index: 1; }
   object-fit: contain; mix-blend-mode: screen; pointer-events: none;
   background: transparent;
 }
+
+/* ===== iPhone app: status bar + home indicator =====
+   index.html sets viewport-fit=cover, so iOS reports how much of the screen
+   the status bar (top) and home indicator (bottom) cover. html.ios is set in
+   main.tsx only inside the iOS app. */
+html.ios #root { padding-top: env(safe-area-inset-top, 0px); }
+html.ios .social-view { padding-top: env(safe-area-inset-top, 0px); }
+html.ios .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+html.ios .hspider { top: env(safe-area-inset-top, 0px); }
