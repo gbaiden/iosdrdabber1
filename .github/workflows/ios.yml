@@ -62,6 +62,16 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
+      - name: App icon + splash (same cat as Android)
+        run: |
+          XC=capacitor/ios/App/App/Assets.xcassets
+          test -d "$XC"
+          for set in AppIcon.appiconset Splash.imageset; do
+            rm -rf "$XC/$set"
+            cp -R "capacitor/ios-assets/$set" "$XC/$set"
+          done
+          ls -R "$XC"
+
       - name: Info.plist (Bluetooth permissions + background BLE)
         working-directory: capacitor/ios/App/App
         run: |
