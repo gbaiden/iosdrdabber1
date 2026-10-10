@@ -10,6 +10,7 @@ import StatsDrawer from "./components/StatsDrawer";
 import { bluetoothService } from "./services";
 import { checkForUpdate } from "./services/update";
 import UpdateDialog from "./components/UpdateDialog";
+import FireRing from "./components/FireRing";
 import BottomNav from "./components/BottomNav";
 import HalloweenBats from "./components/HalloweenBats";
 import HalloweenSpider from "./components/HalloweenSpider";
@@ -1431,6 +1432,8 @@ export default function App() {
           <div className="ls-right">
             <div className="controls">
               {fireBat > 0 && <span key={fireBat} className="fire-bat" aria-hidden="true"><span>🦇</span></span>}
+              <div className="fire-ring-wrap">
+              <FireRing heating={state.heating} countdown={state.countdown} />
               {state.heating ? (
                 <div className="fire-btn-heating">
                   {state.countdown <= 80 && state.sessionExtend < state.maxExtensions && !state.sessionMaxReached && (
@@ -1446,6 +1449,7 @@ export default function App() {
                   Fire
                 </button>
               )}
+              </div>
             </div>
 
             {/* Both rows are always rendered, stacked in one grid cell, and
