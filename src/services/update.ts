@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import ApkInstaller from "./apk-installer";
@@ -34,6 +35,9 @@ async function getCurrentVersionCode(): Promise<number> {
 }
 
 export async function checkForUpdate(): Promise<UpdateCheckResult | null> {
+  // The update feed only ships APKs. On iOS (and the web) there is nothing
+  // this flow can install, so never offer it there.
+  if (Capacitor.getPlatform() !== "android") return null;
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);

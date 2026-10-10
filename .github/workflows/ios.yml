@@ -1,0 +1,105 @@
+name: iOS build
+
+# Builds an UNSIGNED .ipa on a GitHub macOS runner. Sideload it with
+# Sideloadly or AltStore, which sign it with your Apple ID on install.
+#
+# Run it: GitHub > Actions > "iOS build" > Run workflow.
+# Get it: open the finished run, download the "ipa" artifact at the bottom.
+#
+# Needs two repo secrets (Settings > Secrets and variables > Actions):
+#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY  (same values as .env.local)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            capacitor/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix capacitor
+
+      - name: Build web app
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ]; then echo "::warning::VITE_SUPABASE_URL secret not set, Social won't work in this build"; fi
+          npx tsc -b
+          npx vite build
+
+      - name: Version from dist-updates/latest.json
+        id: ver
+        run: |
+          echo "name=$(node -p "require('./dist-updates/latest.json').versionName")" >> "$GITHUB_OUTPUT"
+          echo "code=$(node -p "require('./dist-updates/latest.json').versionCode")" >> "$GITHUB_OUTPUT"
+
+      - name: Generate iOS project
+        working-directory: capacitor
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Info.plist (Bluetooth permissions + background BLE)
+        working-directory: capacitor/ios/App/App
+        run: |
+          PB=/usr/libexec/PlistBuddy
+          for k in NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription UIBackgroundModes; do
+            $PB -c "Delete :$k" Info.plist 2>/dev/null || true
+          done
+          $PB -c "Add :NSBluetoothAlwaysUsageDescription string This app uses Bluetooth to find and control your Switch 2 or Switch Go." Info.plist
+          $PB -c "Add :NSBluetoothPeripheralUsageDescription string This app uses Bluetooth to find and control your Switch 2 or Switch Go." Info.plist
+          $PB -c "Add :UIBackgroundModes array" Info.plist
+          $PB -c "Add :UIBackgroundModes:0 string bluetooth-central" Info.plist
+
+      - name: Build (unsigned)
+        working-directory: capacitor/ios/App
+        run: |
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            MARKETING_VERSION=${{ steps.ver.outputs.name }} \
+            CURRENT_PROJECT_VERSION=${{ steps.ver.outputs.code }} \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package .ipa
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "skrunkcontrollerv${{ steps.ver.outputs.name }}.ipa" Payload
+          ls -lh *.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: ${{ runner.temp }}/ipa/*.ipa
+          retention-days: 30

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Skrunk Switch Controller — Download for Android</title>
+<meta name="description" content="Download the Skrunk Switch Controller Android app. A free, tracking-free BLE controller for the Dr. Dabber Switch 2 and Switch Go." />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    min-height: 100dvh;
+    display: flex; align-items: center; justify-content: center;
+    color: white; padding: 24px;
+    -webkit-user-select: none; user-select: none;
+  }
+  .card {
+    max-width: 480px; width: 100%; text-align: center;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 18px; padding: 40px 28px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.45);
+  }
+  .logo { font-size: 40px; margin-bottom: 8px; }
+  h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  .tag { font-size: 13px; opacity: 0.7; margin-bottom: 24px; line-height: 1.5; }
+  .version { font-size: 13px; opacity: 0.6; margin-bottom: 20px; }
+  .version strong { color: #ffd700; opacity: 1; }
+  .download-btn {
+    display: inline-block; width: 100%;
+    padding: 16px; border: none; border-radius: 12px;
+    background: linear-gradient(145deg, #ff6b35, #f7931e);
+    color: white; font-size: 17px; font-weight: 700; cursor: pointer;
+    text-decoration: none; transition: transform 0.15s, box-shadow 0.15s;
+    box-shadow: 0 8px 24px rgba(255,107,53,0.4);
+  }
+  .download-btn:hover { transform: scale(1.03); box-shadow: 0 12px 32px rgba(255,107,53,0.6); }
+  .download-btn:disabled, .download-btn.loading { opacity: 0.55; cursor: default; pointer-events: none; }
+  .meta {
+    display: flex; justify-content: center; gap: 18px; flex-wrap: wrap;
+    margin-top: 20px; font-size: 12px; opacity: 0.55;
+  }
+  .meta span strong { color: rgba(255,255,255,0.85); opacity: 1; }
+  .note { font-size: 11px; opacity: 0.5; margin-top: 16px; line-height: 1.5; }
+  .err { color: #ff7777; font-size: 13px; margin-top: 14px; display: none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">🍯</div>
+    <h1>Skrunk Switch Controller</h1>
+    <p class="tag">Free, tracking-free Bluetooth controller for the Dr. Dabber Switch 2 &amp; Switch Go.</p>
+
+    <div class="version">
+      Current version: <strong id="ver">Loading…</strong>
+    </div>
+
+    <a id="dl" class="download-btn loading" href="#" aria-busy="true">Loading download…</a>
+
+    <div class="meta">
+      <span>Min Android: <strong>7.0 (API 24)</strong></span>
+      <span>APK size: <strong id="size">—</strong></span>
+    </div>
+
+    <p class="note">
+      Enable “Install unknown apps” for your browser when prompted, then tap Install.
+      On Android 12+ no Location Services are required for Bluetooth.
+    </p>
+
+    <p class="err" id="err"></p>
+  </div>
+
+<script>
+(function () {
+  var verEl = document.getElementById('ver');
+  var dl = document.getElementById('dl');
+  var errEl = document.getElementById('err');
+  var sizeEl = document.getElementById('size');
+
+  // The update server always serves the newest version here, so this page never
+  // needs editing between releases.
+  var LATEST_URL = 'https://update.skrunk.org/latest.json';
+
+  fetch(LATEST_URL, { cache: 'no-store' })
+    .then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function (data) {
+      if (!data || !data.apkUrl) throw new Error('No APK url in response');
+      verEl.textContent = data.versionName ? ('v' + data.versionName) : 'Unknown';
+      dl.textContent = 'Download APK';
+      dl.classList.remove('loading');
+      dl.removeAttribute('aria-busy');
+      dl.href = data.apkUrl;
+      // Try to fetch content-length for size display (best-effort, may be blocked by CORS).
+      fetch(data.apkUrl, { method: 'HEAD' })
+        .then(function (h) {
+          var len = h.headers.get('content-length');
+          if (len) {
+            var mb = (parseInt(len, 10) / 1048576).toFixed(1);
+            sizeEl.textContent = mb + ' MB';
+          }
+        })
+        .catch(function () {});
+    })
+    .catch(function (e) {
+      verEl.textContent = 'Unavailable';
+      dl.textContent = 'Unavailable';
+      errEl.style.display = 'block';
+      errEl.textContent = 'Could not reach update server. Try again later.';
+    });
+})();
+</script>
+</body>
+</html>

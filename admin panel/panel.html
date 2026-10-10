@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skrunk Admin</title>
+<style>
+:root{--bg:#f6f5f8;--card:#fff;--text:#1d1b22;--muted:#6b6676;--line:#e3e0ea;--accent:#7c3aed;--soft:#efe7ff;--danger:#c0262d}
+@media (prefers-color-scheme:dark){:root{--bg:#141218;--card:#1d1a23;--text:#ece9f2;--muted:#9a94a8;--line:#2e2a37;--accent:#a78bfa;--soft:#2a2140;--danger:#f0636a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header,main{max-width:1200px;margin:auto;padding:0 20px}
+header{padding-top:16px}
+h1{font-size:18px;margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h2{font-size:13px;margin:24px 0 8px;color:var(--muted);font-weight:600}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;min-width:120px}
+.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:12px}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 14px;color:var(--muted);font:inherit;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--text);border-color:var(--accent);font-weight:600}
+nav .badge{background:var(--accent);color:#fff;border-radius:99px;font-size:11px;padding:0 6px;margin-left:5px}
+main{padding-top:16px;padding-bottom:60px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.sub td{background:var(--bg)}
+.muted{color:var(--muted)}
+.small{font-size:11px}
+.chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--accent);margin:1px 3px 1px 0;white-space:nowrap}
+.chip.off{background:none;color:var(--muted);text-decoration:line-through;border:1px solid var(--line)}
+.chip.warn{background:none;color:var(--danger);border:1px solid var(--danger)}
+button.act{font:inherit;font-size:12px;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;margin:0 4px 2px 0}
+button.act:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--danger)}
+button:disabled{opacity:.5;cursor:default}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.card .name{font-size:17px;font-weight:600;word-break:break-all}
+input[type=text]{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.search{margin-bottom:10px;width:280px;max-width:100%}
+.errbox{border:1px solid var(--danger);color:var(--danger);border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.bad{color:var(--danger);font-weight:600}
+tr.rec td{background:var(--bg);font-size:13px}
+button.act.on{border-color:var(--accent);color:var(--accent)}
+.manage{display:flex;flex-direction:column;gap:12px}
+.sect{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--card)}
+.sect-t{font-weight:600;margin-bottom:4px}
+.line{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}
+.line label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px}
+select{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;background:var(--text);color:var(--bg);display:none;max-width:90vw;z-index:9}
+#toast.err{background:var(--danger);color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>Skrunk Social admin <button class="act" id="reload">Reload</button><span class="muted small" id="loaded"></span></h1>
+  <div class="stats" id="stats"></div>
+  <nav id="tabs"></nav>
+</header>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+'use strict';
+const token = new URLSearchParams(location.hash.slice(1)).get('t');
+let D = null, ERR = {}, tab = 'names', query = '';
+const snapCache = {};
+const $ = (id) => document.getElementById(id);
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-Admin-Token': token || '', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let j = null; try { j = await r.json(); } catch (e) { /* empty */ }
+  if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+  return j;
+}
+
+function toast(msg, err) {
+  const t = $('toast');
+  t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block';
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.style.display = 'none'; }, err ? 7000 : 2500);
+}
+
+const ago = (ts) => {
+  if (!ts) return '—';
+  const s = (Date.now() - new Date(ts)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  if (s < 86400 * 60) return Math.floor(s / 86400) + 'd ago';
+  return new Date(ts).toLocaleDateString();
+};
+const dur = (s) => {
+  if (s == null) return '—';
+  s = Number(s);
+  const hh = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return hh ? hh + 'h ' + m + 'm' : m + 'm';
+};
+const nameOf = (p) => p ? (p.display_name || 'Anonymous #' + p.anon_number) : '(no profile)';
+const rigType = (t) => t === 'switch2' ? 'Switch 2' : t === 'switchgo' ? 'Switch Go' : t;
+const odd = (s) => /[^\x20-\x7e]/.test(s);
+
+function table(headers, rows, numCols) {
+  numCols = numCols || [];
+  return h('div', { class: 'scroll' }, h('table', null,
+    h('thead', null, h('tr', null, headers.map((x, i) => h('th', { class: numCols.includes(i) ? 'num' : null }, x)))),
+    h('tbody', null, rows.map((r) => h('tr', null, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'num' : null }, c)))))));
+}
+
+const search = h('input', { type: 'text', class: 'search', placeholder: 'Search name, #number, nickname or id' });
+search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderMain(); search.focus(); });
+
+async function load() {
+  $('reload').disabled = true;
+  try {
+    const r = await api('/api/all');
+    D = r.data; ERR = r.errors || {};
+    $('loaded').textContent = 'loaded ' + new Date().toLocaleTimeString();
+    render();
+  } catch (e) {
+    toast(e.message, true);
+    if (!D) $('main').replaceChildren(h('div', { class: 'errbox' }, e.message));
+  } finally {
+    $('reload').disabled = false;
+  }
+}
+
+function index() {
+  const P = new Map((D.profiles || []).map((p) => [p.id, p]));
+  const A = new Map((D.authUsers || []).map((a) => [a.id, a]));
+  const S = new Map((D.stats || []).map((s) => [s.device_id, s]));
+  const rigsBy = new Map();
+  for (const d of (D.devices || []).filter((x) => !x.merged_into)) { if (!rigsBy.has(d.user_id)) rigsBy.set(d.user_id, []); rigsBy.get(d.user_id).push(d); }
+  const friendsBy = new Map();
+  for (const f of D.friendships || []) if (f.status === 'accepted') friendsBy.set(f.user_id, (friendsBy.get(f.user_id) || 0) + 1);
+  return { P, A, S, rigsBy, friendsBy };
+}
+
+function render() {
+  const pending = (D.names || []).filter((n) => n.status === 'pending').length;
+  const week = Date.now() - 7 * 864e5;
+  const synced = (D.stats || []).filter((s) => s.updated_at && new Date(s.updated_at) > week).length;
+  const pairs = (D.friendships || []).filter((f) => f.status === 'accepted').length / 2;
+  $('stats').replaceChildren(...[
+    [(D.profiles || []).length, 'accounts'],
+    [(D.devices || []).filter((d) => !d.merged_into).length, 'rigs'],
+    [synced, 'rigs synced this week'],
+    [pairs, 'friendships'],
+    [pending, 'names waiting'],
+  ].map(([v, l]) => h('div', { class: 'stat' }, h('b', null, v), h('span', null, l))));
+
+  $('tabs').replaceChildren(...[
+    ['names', 'Name requests', pending],
+    ['users', 'Users', 0],
+    ['rigs', 'Rigs', 0],
+    ['blocked', 'Blocked names', 0],
+  ].map(([id, label, badge]) => h('button', { class: tab === id ? 'on' : null, onclick: () => { tab = id; render(); } },
+    label, badge ? h('span', { class: 'badge' }, badge) : null)));
+  renderMain();
+}
+
+function renderMain() {
+  const X = index();
+  const errs = Object.entries(ERR).map(([k, m]) => h('div', { class: 'errbox' }, "Couldn't load " + k + ': ' + m));
+  const view = tab === 'names' ? viewNames(X) : tab === 'users' ? viewUsers(X) : tab === 'rigs' ? viewRigs(X) : viewBlocked();
+  $('main').replaceChildren(...errs, ...view);
+}
+
+// ---------- name requests ----------
+function viewNames(X) {
+  const all = D.names || [];
+  const pend = all.filter((n) => n.status === 'pending').sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const done = all.filter((n) => n.status !== 'pending').slice(0, 30);
+  const out = [];
+  if (!pend.length) out.push(h('p', { class: 'muted' }, 'Nothing waiting.'));
+  for (const n of pend) {
+    const p = X.P.get(n.user_id);
+    const reason = h('input', { type: 'text', placeholder: 'Reason, if rejecting', maxlength: '200', style: 'flex:1;min-width:180px' });
+    const ok = h('button', { class: 'act primary' }, 'Approve');
+    const no = h('button', { class: 'act danger' }, 'Reject');
+    const go = async (decision) => {
+      ok.disabled = no.disabled = true;
+      try {
+        await api('/api/names/decide', { user_id: n.user_id, requested_name: n.requested_name, decision, reason: reason.value });
+        toast(decision === 'approved' ? 'Approved ' + n.requested_name : 'Rejected ' + n.requested_name);
+        await load();
+      } catch (e) { toast(e.message, true); ok.disabled = no.disabled = false; }
+    };
+    ok.addEventListener('click', () => go('approved'));
+    no.addEventListener('click', () => go('rejected'));
+    out.push(h('div', { class: 'card' },
+      h('div', { style: 'min-width:220px' },
+        h('div', { class: 'name' }, n.requested_name),
+        h('div', { class: 'muted small' }, 'from ', nameOf(p), ' · ', ago(n.created_at),
+          odd(n.requested_name) ? h('span', { class: 'chip warn', style: 'margin-left:6px', title: JSON.stringify(n.requested_name) }, 'non-ASCII') : null)),
+      reason, ok, no));
+  }
+  if (done.length) {
+    out.push(h('h2', null, 'Recently decided'));
+    out.push(table(['Name', 'User', 'Result', 'Reason', 'When'],
+      done.map((n) => [n.requested_name, nameOf(X.P.get(n.user_id)), n.status, n.reject_reason || '', ago(n.reviewed_at || n.created_at)])));
+  }
+  return out;
+}
+
+// ---------- users ----------
+const FLAGS = [['show_on_global', 'global board'], ['publish_profiles', 'profiles'], ['show_device_names', 'rig names'],
+  ['show_profile_names', 'profile names'], ['sync_app_settings', 'settings sync']];
+
+function viewUsers(X) {
+  let list = [...(D.profiles || [])].sort((a, b) => a.anon_number - b.anon_number);
+  if (query) list = list.filter((p) => nameOf(p).toLowerCase().includes(query) || String(p.anon_number).includes(query.replace('#', '')) || p.id.startsWith(query));
+  const rows = list.map((p) => {
+    const a = X.A.get(p.id), rigs = X.rigsBy.get(p.id) || [];
+    const lastSync = rigs.map((r) => X.S.get(r.id) && X.S.get(r.id).updated_at).filter(Boolean).sort().pop();
+    const chips = FLAGS.filter(([k]) => k in p).map(([k, l]) => h('span', { class: 'chip' + (p[k] ? '' : ' off'), title: k }, l));
+    return [
+      h('div', null, h('div', null, nameOf(p)), h('div', { class: 'muted small', title: p.id }, p.id.slice(0, 8))),
+      ago(p.created_at), a ? ago(a.last_sign_in_at) : '—', lastSync ? ago(lastSync) : '—',
+      rigs.length, X.friendsBy.get(p.id) || 0, h('div', null, chips),
+      h('div', { style: 'white-space:nowrap' },
+        p.display_name ? h('button', { class: 'act', onclick: () => revokeName(p) }, 'Revoke name') : null,
+        h('button', { class: 'act danger', onclick: () => deleteUser(p) }, 'Delete')),
+    ];
+  });
+  const orphans = (D.authUsers || []).filter((a) => !X.P.has(a.id)).length;
+  return [
+    search,
+    table(['User', 'Joined', 'Last sign in', 'Last rig sync', 'Rigs', 'Friends', 'Switches', ''], rows, [4, 5]),
+    orphans ? h('p', { class: 'muted small' }, orphans + ' auth account(s) with no profile row (signed up but never finished joining).') : null,
+  ];
+}
+
+async function revokeName(p) {
+  if (!confirm('Take the name "' + p.display_name + '" off ' + nameOf(p) + '? They go back to Anonymous #' + p.anon_number + ' and can request again.')) return;
+  try { await api('/api/profiles/clear-name', { id: p.id }); toast('Name removed'); await load(); } catch (e) { toast(e.message, true); }
+}
+
+async function deleteUser(p) {
+  const want = String(p.anon_number);
+  const typed = prompt('Delete ' + nameOf(p) + ' for good? Their rigs, stats, history, friendships and saved settings all go with it. There is no undo.\n\nType ' + want + ' to confirm.');
+  if (typed === null) return;
+  if (typed.trim().replace('#', '') !== want) { toast('Did not match, nothing deleted', true); return; }
+  try { await api('/api/users/delete', { id: p.id }); toast('Deleted ' + nameOf(p)); await load(); } catch (e) { toast(e.message, true); }
+}
+
+// ---------- rigs ----------
+// One panel open at a time: { id, mode: 'history' | 'manage' }
+let panel = null;
+let editingDay = null;
+
+function viewRigs(X) {
+  const all = D.devices || [];
+  const records = new Map();
+  for (const d of all) if (d.merged_into) { if (!records.has(d.merged_into)) records.set(d.merged_into, []); records.get(d.merged_into).push(d); }
+  let list = all.filter((d) => !d.merged_into).map((d) => ({ d, s: X.S.get(d.id), p: X.P.get(d.user_id) }));
+  if (query) list = list.filter(({ d, p }) => nameOf(p).toLowerCase().includes(query) || (d.nickname || '').toLowerCase().includes(query) || d.id.startsWith(query));
+  list.sort((a, b) => ((b.s && b.s.total_cycles) || 0) - ((a.s && a.s.total_cycles) || 0));
+
+  const head = ['#', 'Owner', 'Type', 'Nickname', 'Cycles', 'Heat time', 'Most in a day', 'Stats synced', ''];
+  const nums = [0, 4, 5, 6];
+  const tbody = h('tbody');
+  const addRow = (cells, cls) => tbody.append(h('tr', { class: cls }, cells.map((c, j) => h('td', { class: nums.includes(j) ? 'num' : null }, c))));
+  const addPanel = (id, content) => { if (panel && panel.id === id) tbody.append(h('tr', { class: 'sub' }, h('td', { colspan: String(head.length) }, content()))); };
+  const btn = (id, mode, label) => h('button', { class: 'act' + (panel && panel.id === id && panel.mode === mode ? ' on' : ''), onclick: () => togglePanel(id, mode) }, label);
+
+  list.forEach(({ d, s, p }, i) => {
+    addRow([i + 1, nameOf(p), rigType(d.device_type),
+      h('div', null, d.nickname || h('span', { class: 'muted' }, '(none)'),
+        d.has_serial ? null : h('span', { class: 'chip off', style: 'margin-left:6px', title: 'Not tied to a serial yet' }, 'no serial')),
+      s ? s.total_cycles : '—', s ? dur(s.total_seconds) : '—', s ? s.most_in_day : '—', s ? ago(s.updated_at) : '—',
+      h('div', { style: 'white-space:nowrap' }, btn(d.id, 'history', 'History'), btn(d.id, 'manage', 'Manage'))]);
+    addPanel(d.id, () => panel.mode === 'history' ? snapView(d.id) : manageView(d, s, p, X));
+    for (const r of records.get(d.id) || []) {
+      const rs = X.S.get(r.id);
+      addRow(['', '', '', h('div', { class: 'muted' }, '↳ ', r.nickname || '(none)', h('div', { class: 'small' }, 'old totals, included above')),
+        rs ? rs.total_cycles : '—', rs ? dur(rs.total_seconds) : '—', '', '',
+        h('div', { style: 'white-space:nowrap' }, btn(r.id, 'history', 'History'),
+          h('button', { class: 'act', onclick: () => unmerge(r, d) }, 'Unmerge'))], 'rec');
+      addPanel(r.id, () => snapView(r.id));
+    }
+  });
+  return [search, h('div', { class: 'scroll' }, h('table', null,
+    h('thead', null, h('tr', null, head.map((x, j) => h('th', { class: nums.includes(j) ? 'num' : null }, x)))), tbody))];
+}
+
+function togglePanel(id, mode) {
+  editingDay = null;
+  if (panel && panel.id === id && panel.mode === mode) { panel = null; renderMain(); return; }
+  panel = { id, mode };
+  if (mode === 'history') loadSnaps(id); else renderMain();
+}
+
+async function loadSnaps(id) {
+  delete snapCache[id]; renderMain();
+  try { snapCache[id] = await api('/api/snapshots?device=' + encodeURIComponent(id)); }
+  catch (e) { snapCache[id] = { error: e.message }; }
+  renderMain();
+}
+
+function numInput(value, width) {
+  return h('input', { type: 'text', inputmode: 'numeric', value: value == null ? '' : String(value), style: 'width:' + (width || 90) + 'px' });
+}
+const intOf = (el) => el.value.trim() === '' ? null : Number(el.value.trim());
+
+function snapView(id) {
+  const snaps = snapCache[id];
+  if (!snaps) return h('span', { class: 'muted' }, 'Loading…');
+  if (snaps.error) return h('span', { class: 'errbox' }, snaps.error);
+  if (!snaps.length) return h('span', { class: 'muted' }, 'No daily history yet.');
+  const rows = snaps.map((s, i) => {
+    const prev = snaps[i + 1];
+    const delta = prev && s.total_cycles != null && prev.total_cycles != null ? s.total_cycles - prev.total_cycles : null;
+    const deltaCell = delta == null ? '' : h('span', { class: delta < 0 ? 'bad' : null, title: delta < 0 ? 'Goes down: this day reads as a negative' : null }, (delta > 0 ? '+' : '') + delta);
+    if (editingDay === s.captured_on) {
+      const c = numInput(s.total_cycles), sec = numInput(s.total_seconds, 110);
+      const save = h('button', { class: 'act primary' }, 'Save');
+      save.addEventListener('click', async () => {
+        save.disabled = true;
+        try {
+          await api('/api/snapshots/set', { device: id, day: s.captured_on, total_cycles: intOf(c), total_seconds: intOf(sec) });
+          toast('Saved ' + s.captured_on); editingDay = null; await loadSnaps(id);
+        } catch (e) { toast(e.message, true); save.disabled = false; }
+      });
+      return [s.captured_on, c, deltaCell, h('div', null, sec, h('span', { class: 'muted small' }, ' seconds')),
+        h('div', { style: 'white-space:nowrap' }, save, h('button', { class: 'act', onclick: () => { editingDay = null; renderMain(); } }, 'Cancel'))];
+    }
+    return [s.captured_on, s.total_cycles == null ? '—' : s.total_cycles, deltaCell, dur(s.total_seconds),
+      h('div', { style: 'white-space:nowrap' },
+        h('button', { class: 'act', onclick: () => { editingDay = s.captured_on; renderMain(); } }, 'Edit'),
+        h('button', { class: 'act danger', onclick: () => deleteSnap(id, s.captured_on) }, 'Delete'))];
+  });
+  return h('div', null,
+    h('p', { class: 'muted small', style: 'margin:0 0 8px' }, 'One row per day. Weekly and monthly are today minus the row from 7 or 30 days back, so a wrong row here is what makes those look wonky.'),
+    table(['Day', 'Cycles', 'Change', 'Heat time', ''], rows, [1, 2]));
+}
+
+async function deleteSnap(id, day) {
+  if (!confirm('Delete the ' + day + ' row? Weekly and monthly will measure from the nearest other day instead.')) return;
+  try { await api('/api/snapshots/delete', { device: id, day }); toast('Deleted ' + day); await loadSnaps(id); } catch (e) { toast(e.message, true); }
+}
+
+function manageView(d, s, p, X) {
+  const sections = [];
+  const label = d.nickname || rigType(d.device_type);
+
+  // rename
+  const nick = h('input', { type: 'text', value: d.nickname || '', maxlength: '40', style: 'width:220px' });
+  const saveNick = h('button', { class: 'act' }, 'Save name');
+  saveNick.addEventListener('click', async () => {
+    saveNick.disabled = true;
+    try { await api('/api/rigs/rename', { id: d.id, nickname: nick.value }); toast('Renamed'); await load(); }
+    catch (e) { toast(e.message, true); saveNick.disabled = false; }
+  });
+  sections.push(section('Name', null, h('div', { class: 'line' }, nick, saveNick)));
+
+  // stats
+  const cyc = numInput(s && s.total_cycles), sec = numInput(s && s.total_seconds, 110),
+    mid = numInput(s && s.most_in_day, 70), chg = numInput(s && s.charge_cycles, 70);
+  const readout = h('span', { class: 'muted small' });
+  const upd = () => { const v = intOf(sec); readout.textContent = Number.isInteger(v) ? '= ' + dur(v) : ''; };
+  sec.addEventListener('input', upd); upd();
+  const clamp = h('input', { type: 'checkbox', checked: true });
+  const saveStats = h('button', { class: 'act primary' }, 'Save stats');
+  saveStats.addEventListener('click', async () => {
+    const body = { id: d.id, total_cycles: intOf(cyc), total_seconds: intOf(sec), most_in_day: intOf(mid), charge_cycles: intOf(chg), clamp: clamp.checked };
+    const was = s ? s.total_cycles + ' cycles, ' + dur(s.total_seconds) : 'nothing';
+    if (!confirm('Set ' + label + ' to ' + body.total_cycles + ' cycles, ' + dur(body.total_seconds) + '? (was ' + was + ')')) return;
+    saveStats.disabled = true;
+    try { await api('/api/rigs/set-stats', body); toast('Stats saved'); await load(); }
+    catch (e) { toast(e.message, true); saveStats.disabled = false; }
+  });
+  const hasRecords = (D.devices || []).some((r) => r.merged_into === d.id);
+  sections.push(section('Fix stats',
+    'Sets the numbers exactly, up or down, past the guard that normally stops them going down. The rig sends its own counters on every sync, so match what the rig itself shows.' +
+      (hasRecords ? ' This rig has old totals merged in: type the COMBINED numbers (what people see), and know its next sync recalculates them as rig + old totals.' : ''),
+    h('div', { class: 'line' },
+      h('label', null, 'Cycles ', cyc), h('label', null, 'Heat time ', sec, ' s ', readout),
+      h('label', null, 'Most in a day ', mid), h('label', null, 'Charges ', chg)),
+    h('div', { class: 'line' }, h('label', null, clamp, ' Lower any daily history above these numbers (stops a negative week)'), saveStats)));
+
+  // reset on the rig
+  if (s && s.total_cycles > 0) {
+    const go = h('button', { class: 'act' }, 'Keep old totals');
+    go.addEventListener('click', async () => {
+      if (!confirm('Was ' + label + ' reset on the rig itself?\n\nIts ' + s.total_cycles + ' stored cycles become a hidden "old" record, and from the next sync on the rig\'s fresh counters are added on top, so it keeps everything and weekly/monthly carry on.\n\nDo this BEFORE anyone presses Fix stats on it. Undo with Unmerge.')) return;
+      go.disabled = true;
+      try { await api('/api/rigs/reset', { id: d.id }); toast('Old totals kept'); await load(); }
+      catch (e) { toast(e.message, true); go.disabled = false; }
+    });
+    sections.push(section('Counters reset on the rig?',
+      'Use this when the rig was factory reset and its counters went back to 0. Nothing changes on screen now; the next sync shows old + new.', go));
+  }
+
+  // merge into another rig
+  const targets = (D.devices || []).filter((t) => t.id !== d.id && !t.merged_into && t.user_id === d.user_id && t.device_type === d.device_type);
+  if (targets.length && !hasRecords) {
+    const pick = h('select', null, targets.map((t) => {
+      const ts = X.S.get(t.id);
+      return h('option', { value: t.id }, (t.nickname || '(none)') + ' · ' + (ts ? ts.total_cycles : 0) + ' cycles');
+    }));
+    const go = h('button', { class: 'act' }, 'Merge');
+    go.addEventListener('click', async () => {
+      const t = targets.find((x) => x.id === pick.value);
+      if (!confirm('Add ' + label + '\'s totals to ' + (t.nickname || 'that rig') + ' and hide ' + label + ' as its old record?\n\nOnly for a rig that was reset and came back as a new slot. If both slots are the SAME rig without a reset, the cycles get counted twice: remove the duplicate instead.')) return;
+      go.disabled = true;
+      try { await api('/api/rigs/merge', { old: d.id, live: t.id }); toast('Merged'); await load(); }
+      catch (e) { toast(e.message, true); go.disabled = false; }
+    });
+    sections.push(section('Merge into another rig',
+      'This slot holds totals from before a reset, and the rig now syncs to the one you pick. This one becomes its hidden old record.',
+      h('div', { class: 'line' }, pick, go)));
+  }
+
+  // remove
+  sections.push(section('Remove', hasRecords ? 'Its merged old records come back as rigs of their own.' : null,
+    h('button', { class: 'act danger', onclick: () => removeRig(d, p) }, 'Remove rig')));
+
+  return h('div', { class: 'manage' }, sections);
+}
+
+function section(title, note, ...body) {
+  return h('div', { class: 'sect' }, h('div', { class: 'sect-t' }, title), note ? h('div', { class: 'muted small', style: 'margin-bottom:6px' }, note) : null, body);
+}
+
+async function unmerge(r, live) {
+  if (!confirm('Unmerge ' + (r.nickname || 'this record') + '? Its totals come off ' + (live.nickname || 'the live rig') + ' and it shows as its own rig again.')) return;
+  try { await api('/api/rigs/unmerge', { id: r.id }); toast('Unmerged'); panel = null; await load(); } catch (e) { toast(e.message, true); }
+}
+
+async function removeRig(d, p) {
+  if (!confirm('Remove ' + (d.nickname || rigType(d.device_type)) + ' from ' + nameOf(p) + '? Its stats and daily history go with it. It gets a fresh slot next time that rig connects.')) return;
+  try { await api('/api/devices/delete', { id: d.id }); toast('Rig removed'); panel = null; await load(); } catch (e) { toast(e.message, true); }
+}
+
+// ---------- blocked names ----------
+function viewBlocked() {
+  const input = h('input', { type: 'text', placeholder: 'Add a blocked name or pattern', maxlength: '60', style: 'width:280px;max-width:100%' });
+  const add = async () => {
+    const v = input.value.trim(); if (!v) return;
+    try { await api('/api/blocked/add', { pattern: v }); toast('Added'); await load(); } catch (e) { toast(e.message, true); }
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+  const list = D.blocked || [];
+  return [
+    h('div', { style: 'display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap' }, input, h('button', { class: 'act primary', onclick: add }, 'Add')),
+    list.length ? table(['Pattern', ''], list.map((b) => [b.pattern,
+      h('button', { class: 'act danger', onclick: async () => {
+        if (!confirm('Unblock "' + b.pattern + '"?')) return;
+        try { await api('/api/blocked/remove', { pattern: b.pattern }); toast('Removed'); await load(); } catch (e) { toast(e.message, true); }
+      } }, 'Remove')])) : h('p', { class: 'muted' }, 'Nothing blocked yet.'),
+  ];
+}
+
+$('reload').addEventListener('click', load);
+if (!token) $('main').replaceChildren(h('div', { class: 'errbox' }, 'No token. Open this page from the link the server printed when it started.'));
+else load();
+</script>
+</body>
+</html>

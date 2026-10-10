@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Grep",
+      "Glob",
+      "Task",
+      "TodoWrite",
+      "Bash(node scripts/build.mjs)",
+      "Bash(node scripts/build-capacitor.mjs)",
+      "Bash(npm run build:android*)",
+      "Bash(npx cap sync)",
+      "Bash(npx cap copy)",
+      "Bash(git status)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(scp*)",
+      "Bash(rsync*)",
+      "Bash(curl*)"
+    ]
+  }
+}

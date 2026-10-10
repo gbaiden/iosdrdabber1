@@ -24,3 +24,14 @@ release/
 *.njsproj
 *.sln
 *.sw?
+
+# Never commit: admin panel holds the Supabase service role key
+admin panel/admin.env
+*.env
+# Local tool installs and build binaries
+.opencode/
+.kotlin/
+dist-updates/apks/
+android test/*.apk
+android release/*.apk
+*.ipa

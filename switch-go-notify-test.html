@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Switch Go / Switch 2 — Notification Format Test</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Courier New', monospace; background: #111; color: #0f0; padding: 20px; font-size: 13px; line-height: 1.5; }
+  h1 { font-size: 18px; margin-bottom: 2px; }
+  .sub { color: #888; margin-bottom: 12px; font-size: 12px; }
+  .controls { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  button { padding: 8px 18px; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; background: #0af; color: #fff; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.danger { background: #e44; }
+  button.warn { background: #f80; }
+  button.green { background: #2a2; }
+  .status { color: #aaa; margin-bottom: 10px; font-size: 12px; }
+  .packet { margin-bottom: 14px; padding: 10px 12px; background: #1a1a1a; border-radius: 6px; border: 1px solid #333; }
+  .packet.a9 { border-left: 4px solid #0af; }
+  .packet.a3 { border-left: 4px solid #0f0; }
+  .packet.a5 { border-left: 4px solid #f80; }
+  .packet.a7 { border-left: 4px solid #a0f; }
+  .packet.a2 { border-left: 4px solid #ff0; }
+  .packet.aa { border-left: 4px solid #f0f; }
+  .packet.ab { border-left: 4px solid #f0f; }
+  .packet.other { border-left: 4px solid #666; }
+  .header { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12px; color: #888; }
+  .raw { color: #666; font-size: 11px; margin-bottom: 6px; word-break: break-all; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; padding: 2px 6px; border-bottom: 1px solid #333; color: #888; font-weight: normal; }
+  td { padding: 2px 6px; border-bottom: 1px solid #222; }
+  td.idx { color: #666; width: 40px; }
+  td.hex { font-weight: bold; width: 70px; }
+  td.dec { color: #888; width: 50px; }
+  td.field { color: #aaa; }
+  td.val { font-weight: bold; }
+  td.note { color: #ff0; font-style: italic; }
+  .unknown { color: #666; }
+  .clear-btn { background: #444; color: #aaa; font-size: 11px; padding: 4px 10px; }
+  #log { max-height: 80vh; overflow-y: auto; }
+</style>
+</head>
+<body>
+<h1>🔬 Notification Format Test</h1>
+<p class="sub">Switch 2 / Switch Go — connects, subscribes, and dumps every notification byte-by-byte</p>
+
+<div class="controls">
+  <button id="btnConnect">🔗 Find & Connect</button>
+  <button id="btnClear" class="clear-btn">Clear Log</button>
+  <button id="btnExport" class="clear-btn">📋 Copy Log</button>
+</div>
+
+<div class="status" id="status">Click "Find & Connect" then pick your device from the Bluetooth chooser.</div>
+<div id="log"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const btnConnect = $('btnConnect');
+const btnClear = $('btnClear');
+const btnExport = $('btnExport');
+const statusEl = $('status');
+const logEl = $('log');
+
+// UUIDs (same as the app)
+const SWITCH2_SERVICE = "0000fee7-0000-1000-8000-00805f9b34fb";
+const SWITCH2_WRITE = "0000fec1-0000-1000-8000-00805f9b34fb";
+const SWITCH2_NOTIFY = "0000fec2-0000-1000-8000-00805f9b34fb";
+const GO_ADVERTISED = "000055e4-0000-1000-8000-00805f9b34fb";
+const GO_SERVICE = "55535343-fe7d-4ae5-8fa9-9fafd205e455";
+const GO_WRITE = "49535343-8841-43f4-a8d4-ecbe34729bb3";
+const GO_NOTIFY = "49535343-1e4d-4bd9-ba61-23c647249616";
+
+let device = null;
+let server = null;
+let notifyChar = null;
+let packetCount = 0;
+let detectedType = null; // 'switch2' or 'switchgo'
+
+// Known a9 field labels (Switch 2 layout from the app)
+const A9_FIELDS = [
+  { idx: 0, name: 'cmd', fmt: v => `0x${v.toString(16)} (a9 = status)` },
+  { idx: 1, name: 'len' },
+  { idx: 2, name: 'unknown' },
+  { idx: 3, name: 'profile', fmt: v => `${v} (1-5)` },
+  { idx: 4, name: 'unknown' },
+  { idx: 5, name: 'unknown' },
+  { idx: 6, name: 'lightMode', fmt: v => `0x${v.toString(16)}` },
+  { idx: 7, name: 'heating', fmt: v => v === 0xaa ? '0xaa = ON' : v === 0x00 ? '0x00 = OFF' : `0x${v.toString(16)}` },
+  { idx: 8, name: 'autoShutOff', fmt: v => `${v} min` },
+  { idx: 9, name: 'heatMode', fmt: v => {
+    const modes = {0xa1:'Steady',0xb1:'Ascent',0xc1:'Descent',0xd1:'Valley',0xe1:'Hill',0xf1:'Custom'};
+    return `0x${v.toString(16)} (${modes[v] || 'unknown'})`;
+  }},
+  { idx: 10, name: 'temp_hi' },
+  { idx: 11, name: 'temp_lo' },
+  { idx: 12, name: 'unknown' },
+  { idx: 13, name: 'countdown', fmt: v => `${v}s` },
+  { idx: 14, name: 'haptic', fmt: v => v === 0xaa ? '0xaa = ON' : v === 0x00 ? '0x00 = OFF' : `0x${v.toString(16)}` },
+  { idx: 15, name: 'sessionExtend', fmt: v => `${v}` },
+  { idx: 16, name: 'battery', fmt: v => `${v}%` },
+  { idx: 17, name: 'charging', fmt: v => v === 0xaa ? '0xaa = YES' : v === 0x00 ? '0x00 = NO' : `0x${v.toString(16)} (optional)` },
+  { idx: 18, name: 'brightness', fmt: v => `${v} (optional)` },
+];
+
+function getFieldLabel(cmd, idx) {
+  if (cmd === 0xa9) {
+    const f = A9_FIELDS.find(x => x.idx === idx);
+    if (f) return f.name;
+  }
+  return '';
+}
+
+function getFieldValue(cmd, idx, v) {
+  if (cmd === 0xa9) {
+    const f = A9_FIELDS.find(x => x.idx === idx);
+    if (f && f.fmt) return f.fmt(v);
+  }
+  return '';
+}
+
+function fmtHex(v) { return '0x' + v.toString(16).padStart(2, '0'); }
+
+function timestamp() {
+  const d = new Date();
+  return d.toLocaleTimeString() + '.' + String(d.getMilliseconds()).padStart(3, '0');
+}
+
+function addPacket(data) {
+  packetCount++;
+  const cmd = data[0];
+  const len = data[1];
+  const rawHex = Array.from(data).map(b => b.toString(16).padStart(2, '0')).join(' ');
+
+  // Determine packet class
+  let cls = 'other';
+  const cmdNames = {
+    0xa9: 'a9', 0xa3: 'a3', 0xa5: 'a5', 0xa7: 'a7',
+    0xa2: 'a2', 0xaa: 'aa', 0xab: 'ab'
+  };
+  const cmdName = cmdNames[cmd] || 'other';
+  if (cmdName !== 'other') cls = cmdName;
+
+  const div = document.createElement('div');
+  div.className = `packet ${cls}`;
+
+  // Header
+  const header = document.createElement('div');
+  header.className = 'header';
+  header.innerHTML = `<span>#${packetCount} cmd=0x${cmd.toString(16)} (${cmdName}) len=${len} actual=${data.length}B</span><span>${timestamp()}</span>`;
+  div.appendChild(header);
+
+  // Raw hex
+  const raw = document.createElement('div');
+  raw.className = 'raw';
+  raw.textContent = 'raw: ' + rawHex;
+  div.appendChild(raw);
+
+  // Temperature decode
+  if (cmd === 0xa9 && data.length >= 12) {
+    const tempDecode = document.createElement('div');
+    tempDecode.style.cssText = 'color:#ff0;font-size:11px;margin-bottom:4px;';
+    const temp = (data[10] << 8) | data[11];
+    const profile = data[3];
+    const heating = data[7] === 0xaa ? 'ON' : 'OFF';
+    const battery = data[16];
+    const countdown = data[13];
+    const mode = data[9];
+    const modeNames = {0xa1:'Steady',0xb1:'Ascent',0xc1:'Descent',0xd1:'Valley',0xe1:'Hill',0xf1:'Custom'};
+    tempDecode.textContent = `→ P${profile} ${temp}°F | mode=0x${mode.toString(16)} (${modeNames[mode] || '?'}) | heating=${heating} | countdown=${countdown}s | battery=${battery}%`;
+    div.appendChild(tempDecode);
+  }
+
+  // Byte table
+  if (cmd === 0xa9) {
+    const table = document.createElement('table');
+    table.innerHTML = '<tr><th>#</th><th>hex</th><th>dec</th><th>field</th><th>value</th><th></th></tr>';
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      const field = getFieldLabel(cmd, i);
+      const val = getFieldValue(cmd, i, v);
+      const tr = document.createElement('tr');
+      const isKnown = !!field && field !== 'unknown';
+      tr.innerHTML = `
+        <td class="idx">[${i}]</td>
+        <td class="hex">${fmtHex(v)}</td>
+        <td class="dec">${v}</td>
+        <td class="field">${field || '??'}</td>
+        <td class="val">${val || ''}</td>
+        <td class="note"></td>
+      `;
+      table.appendChild(tr);
+    }
+    div.appendChild(table);
+  } else {
+    // Other packets: simple byte dump
+    const table = document.createElement('table');
+    table.innerHTML = '<tr><th>#</th><th>hex</th><th>dec</th></tr>';
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="idx">[${i}]</td><td class="hex">${fmtHex(v)}</td><td class="dec">${v}</td>`;
+      table.appendChild(tr);
+    }
+    div.appendChild(table);
+  }
+
+  logEl.prepend(div);
+}
+
+function setStatus(msg, isError) {
+  statusEl.textContent = msg;
+  statusEl.style.color = isError ? '#e44' : '#aaa';
+}
+
+async function connect() {
+  try {
+    btnConnect.disabled = true;
+    btnConnect.textContent = 'Opening picker...';
+    packetCount = 0;
+    detectedType = null;
+
+    // Request device — filter on both advertised UUIDs so either shows up
+    device = await navigator.bluetooth.requestDevice({
+      filters: [
+        { services: [SWITCH2_SERVICE] },
+        { services: [GO_ADVERTISED] },
+      ],
+      optionalServices: [GO_SERVICE, SWITCH2_SERVICE],
+    });
+
+    setStatus(`Selected: ${device.name || '(unnamed)'} (${device.id})`);
+    btnConnect.textContent = 'Connecting...';
+
+    server = await device.gatt.connect();
+    setStatus('GATT connected. Discovering services...');
+
+    // Auto-detect: try GO_SERVICE first, fall back to SWITCH2
+    let service;
+    try {
+      service = await server.getPrimaryService(GO_SERVICE);
+      detectedType = 'switchgo';
+      addStatus('Detected: Switch Go (Skrunk service found)');
+    } catch {
+      service = await server.getPrimaryService(SWITCH2_SERVICE);
+      detectedType = 'switch2';
+      addStatus('Detected: Switch 2 (Telink service found)');
+    }
+
+    const writeUuid = detectedType === 'switchgo' ? GO_WRITE : SWITCH2_WRITE;
+    const notifyUuid = detectedType === 'switchgo' ? GO_NOTIFY : SWITCH2_NOTIFY;
+
+    notifyChar = await service.getCharacteristic(notifyUuid);
+    await notifyChar.startNotifications();
+    notifyChar.addEventListener('characteristicvaluechanged', event => {
+      const val = event.target.value;
+      if (val) addPacket(new Uint8Array(val.buffer));
+    });
+
+    btnConnect.textContent = '✅ Listening';
+    addStatus('Notifications subscribed. Fire the device or change settings to see packets.');
+    addStatus('Device type: ' + detectedType);
+
+  } catch (err) {
+    setStatus(`❌ ${err.message || err}`, true);
+    btnConnect.textContent = '🔗 Retry';
+  }
+  btnConnect.disabled = false;
+}
+
+function addStatus(msg) {
+  const div = document.createElement('div');
+  div.style.cssText = 'color:#888;font-size:11px;margin-bottom:6px;';
+  div.textContent = '// ' + msg;
+  logEl.prepend(div);
+}
+
+async function disconnect() {
+  try {
+    if (notifyChar) {
+      try { notifyChar.removeEventListener('characteristicvaluechanged', () => {}); } catch {}
+    }
+    if (server?.connected) await server.disconnect();
+  } catch {}
+  device = null;
+  server = null;
+  notifyChar = null;
+  setStatus('Disconnected');
+  btnConnect.textContent = '🔗 Find & Connect';
+}
+
+function clearLog() {
+  logEl.innerHTML = '';
+  packetCount = 0;
+}
+
+function exportLog() {
+  const packets = logEl.querySelectorAll('.packet');
+  let text = '';
+  packets.forEach(p => {
+    const raw = p.querySelector('.raw');
+    if (raw) text += raw.textContent + '\n';
+  });
+  navigator.clipboard.writeText(text).then(() => {
+    const old = btnExport.textContent;
+    btnExport.textContent = '✅ Copied!';
+    setTimeout(() => btnExport.textContent = old, 1500);
+  }).catch(() => {
+    // Fallback: select all and copy
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(logEl);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand('copy');
+    sel.removeAllRanges();
+  });
+}
+
+btnConnect.addEventListener('click', async () => {
+  if (server?.connected) {
+    await disconnect();
+  } else {
+    await connect();
+  }
+});
+btnClear.addEventListener('click', clearLog);
+btnExport.addEventListener('click', exportLog);
+</script>
+</body>
+</html>

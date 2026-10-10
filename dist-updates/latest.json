@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "1.2.17",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.2.17.apk",
-  "changelog": "• Profile and fire buttons now match each profile's color\n• Redesigned custom curve editor\n• Moved the share button so it no longer breaks the layout on small screens\n• Improved scaling across more screen sizes\n• No longer requires location permission on newer Android versions\n• Fixed +10s so it engages when you fire from the device itself\n• Text fields now replace text when entering new values"
+  "versionCode": 26,
+  "versionName": "1.3.0",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.0.apk",
+  "changelog": "• New Social tab (optional): friends, leaderboards and shared profiles\n• Copy any single profile from a friend onto your rig\n• Name your profiles\n• Full redesign\n• Faster connecting\n• Custom curve editor: lock the shape, stretch the timing, smooth zoom\n• Deals are now in the app\n• Halloween light modes for October\n• Fixed auto off resetting to 15 minutes\n• Fixed some share codes decoding wrong"
 }

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Switch Go — Advertised → Internal Test</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Courier New', monospace; background: #111; color: #0f0; padding: 20px; font-size: 13px; line-height: 1.5; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .sub { color: #666; margin-bottom: 16px; }
+  button { padding: 10px 24px; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; background: #0af; color: #fff; }
+  button:disabled { opacity: 0.4; }
+  pre { white-space: pre-wrap; word-break: break-all; margin-top: 16px; padding: 12px; background: #1a1a1a; border-radius: 6px; border: 1px solid #333; min-height: 40px; }
+</style>
+</head>
+<body>
+<h1>Switch Go — Advertised → Internal</h1>
+<p class="sub">Filter: advertised UUID (<code>000055e4-...</code>) → Connect to internal Skrunk service.</p>
+<button id="btn">🔗 Find & Connect</button>
+<pre id="output">Click to start, pick your Switch Go from the list...</pre>
+
+<script>
+const btn = document.getElementById('btn');
+const out = document.getElementById('output');
+let logs = [];
+
+function log(t) { logs.push(t); out.textContent = logs.join('\n'); }
+
+btn.addEventListener('click', async () => {
+  logs = [];
+  btn.disabled = true;
+  btn.textContent = 'Opening picker...';
+
+  try {
+    // Filter by what the Go advertises
+    log('> Opening picker (filter: advertised UUID)');
+    log('> Only devices advertising 000055e4-... will show');
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: ["000055e4-0000-1000-8000-00805f9b34fb"] }],
+      optionalServices: ["55535343-fe7d-4ae5-8fa9-9fafd205e455"],
+    });
+    log(`  Selected: ${device.name || '(unnamed)'}`);
+    log(`  ID: ${device.id}\n`);
+
+    // Connect
+    log('> Connecting GATT...');
+    const server = await device.gatt.connect();
+    log('  Connected!\n');
+
+    // Get the INTERNAL service (not the advertised one)
+    log('> Getting internal Skrunk service...');
+    const service = await server.getPrimaryService("55535343-fe7d-4ae5-8fa9-9fafd205e455");
+    log('  ✅ Service found\n');
+
+    // Get write char
+    log('> Getting write char...');
+    const write = await service.getCharacteristic("49535343-8841-43f4-a8d4-ecbe34729bb3");
+    log('  ✅ Write char found\n');
+
+    // Get notify char
+    log('> Getting notify char...');
+    const notify = await service.getCharacteristic("49535343-1e4d-4bd9-ba61-23c647249616");
+    log('  ✅ Notify char found\n');
+
+    // Test write
+    log('> Testing write without response...');
+    const enc = new TextEncoder();
+    await write.writeValueWithoutResponse(enc.encode('test'));
+    log('  ✅ Write succeeded\n');
+
+    log('=== ALL TESTS PASSED ===');
+    log('\nUUIDs confirmed for Switch Go:');
+    log('  Advertised: 000055e4-0000-1000-8000-00805f9b34fb');
+    log('  Service:    55535343-fe7d-4ae5-8fa9-9fafd205e455');
+    log('  Write:      49535343-8841-43f4-a8d4-ecbe34729bb3');
+    log('  Notify:     49535343-1e4d-4bd9-ba61-23c647249616');
+
+  } catch (err) {
+    log(`\n❌ ERROR: ${err.message || err}`);
+  }
+
+  btn.disabled = false;
+  btn.textContent = '🔗 Try Again';
+});
+</script>
+</body>
+</html>
