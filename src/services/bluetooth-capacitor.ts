@@ -4,7 +4,7 @@ import {
   numbersToDataView,
 } from "@capacitor-community/bluetooth-le";
 import type { DeviceCurvePoint, DeviceStats } from "./bluetooth";
-import { keepAliveConnected, keepAliveStop, keepAliveWaiting } from "./keepAlive";
+import { keepAliveConnected, keepAliveLooking, keepAliveStop, keepAliveWaiting } from "./keepAlive";
 
 // UUIDs (128-bit format required by Capacitor BLE)
 const SERVICE_UUID = numberToUUID(0xfee7);
@@ -350,6 +350,9 @@ class CapacitorBluetoothService {
 
   private _startAutoLoop() {
     if (this._autoLoopRunning || !this._autoShouldRun()) return;
+    // Keep the app alive while looking, so the rig is found with the app off
+    // screen too (Android; a no-op elsewhere or if it's already running).
+    keepAliveLooking();
     // Still inside the post-drop wait: come back when it's over. Whoever
     // asks to start the loop meanwhile (settings sync, a cancelled picker)
     // lands here too, so nothing can skip the wait.

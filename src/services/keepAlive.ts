@@ -33,6 +33,15 @@ export function keepAliveWaiting(): void {
   KeepAlive.update({ text: "Waiting for your rig to reconnect" }).catch(() => {});
 }
 
+/** Auto-connect is looking for the rig: keep the app alive so it can find
+ *  it with the app off screen. Started while the app is in front (launch,
+ *  toggle on); a start from the background is refused by Android and is
+ *  harmless. */
+export function keepAliveLooking(): void {
+  if (!enabled || running) return;
+  KeepAlive.start({ text: "Looking for your rig" }).then(() => { running = true; }).catch(() => { running = false; });
+}
+
 export function keepAliveStop(): void {
   if (!enabled) return;
   running = false;
