@@ -598,10 +598,17 @@ export default function App() {
     tempHoldLastVal.current = 0;
   }, [state.heating]);
 
+  // tempHoldCur is in the unit on screen, so in °C each step is exactly 1°C.
+  // Stepping in °F and showing it rounded to °C left most single taps with
+  // nothing visible to show for it, and since every press re-seeds from the
+  // shown °C, "-" could get stuck on the same number for good.
   const tempHoldStep = useCallback((dir: number) => {
-    tempHoldCur.current += dir;
-    const clamped = Math.max(300, Math.min(650, tempHoldCur.current));
-    const display = useCelsius ? fToC(clamped) : clamped;
+    // 300-650°F, the same range in °C kept inside it (149-343°C).
+    const lo = useCelsius ? Math.ceil(((300 - 32) * 5) / 9) : 300;
+    const hi = useCelsius ? Math.floor(((650 - 32) * 5) / 9) : 650;
+    const display = Math.max(lo, Math.min(hi, tempHoldCur.current + dir));
+    tempHoldCur.current = display;
+    const clamped = useCelsius ? Math.round((display * 9) / 5 + 32) : display;
     tempHoldLastVal.current = clamped;
     setLocalTarget(display.toString());
     const now = Date.now();
@@ -614,11 +621,11 @@ export default function App() {
   const startTempHold = useCallback((dir: number) => {
     cancelTempHold();
     isHoldingTemp.current = true;
-    // Seed the ref from current display value
+    // Seed from the value on screen, in the unit on screen.
     const seed = parseInt(localTarget);
     tempHoldCur.current = isNaN(seed)
       ? (useCelsius ? fToC(state.targetTemp) : state.targetTemp)
-      : (useCelsius ? Math.round((seed * 9) / 5 + 32) : seed);
+      : seed;
     tempHoldLastWrite.current = 0;
     tempHoldStep(dir);
 
