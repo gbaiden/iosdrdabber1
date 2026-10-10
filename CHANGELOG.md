@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.1
+
+### New
+- iPhone app, installed through AltStore or SideStore. Same app as Android.
+- Progress ring around the fire button while a session runs. Adding +10 stretches it instead of jumping back.
+- Low battery warning also comes as a phone or desktop notification when the app is in the background. The popup still shows when you come back.
+- Android app stays connected in the background, with a small notification while it does.
+
+### Fixed
+- Auto connect did nothing in the Android app. It now works like the website: it waits 2 seconds after the rig shows up, and 15 seconds after the rig drops before looking again. On iPhone it only runs while the app is open.
+- Target + and − in °C: taps often did nothing, and − could get stuck on one number. Each tap now moves exactly 1°C.
+
 ## 1.3.0
 
 The social beta, merged into the main app.

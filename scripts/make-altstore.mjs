@@ -2,12 +2,14 @@
 //
 //   node scripts/make-altstore.mjs <path-to.ipa> [out.json]
 //
-// Version, build number and "what's new" come from dist-updates/latest.json,
-// so the iOS source always matches the Android release. The file size is read
+// Version and build number come from dist-updates/latest.json, so the iOS
+// source always matches the Android release. "What's new" comes from
+// dist-updates/ios-changelog.txt when its first line names this version
+// ("version: 1.3.1"), otherwise from latest.json's (Android) changelog. The file size is read
 // from the .ipa itself (AltStore checks it). Upload the result to
 // https://update.skrunk.org/altstore.json and the .ipa to
 // https://update.skrunk.org/ios/<same file name>.
-import { readFileSync, statSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
 import { basename, resolve } from "path";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -21,6 +23,20 @@ if (!ipa) {
 }
 
 const latest = JSON.parse(readFileSync(resolve(ROOT, "dist-updates", "latest.json"), "utf-8"));
+
+// iPhone-only notes, if they're for this version.
+let changelog = latest.changelog;
+const iosNotes = resolve(ROOT, "dist-updates", "ios-changelog.txt");
+if (existsSync(iosNotes)) {
+  const [first, ...rest] = readFileSync(iosNotes, "utf-8").replace(/\r/g, "").split("\n");
+  const m = first.match(/^version:\s*(\S+)/i);
+  if (m && m[1] === latest.versionName) {
+    changelog = rest.join("\n").trim();
+  } else {
+    // ::warning:: shows up on the GitHub Actions run.
+    console.log(`::warning::ios-changelog.txt is for ${m ? m[1] : "no version"}, not ${latest.versionName}. Using the Android changelog.`);
+  }
+}
 const size = statSync(ipa).size;
 const today = new Date().toISOString().slice(0, 10);
 
@@ -60,7 +76,7 @@ const source = {
           version: latest.versionName,
           buildVersion: String(latest.versionCode),
           date: today,
-          localizedDescription: latest.changelog,
+          localizedDescription: changelog,
           downloadURL: `${BASE}/ios/${basename(ipa)}`,
           size,
           minOSVersion: "15.0",
