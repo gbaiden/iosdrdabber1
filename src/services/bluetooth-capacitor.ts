@@ -314,6 +314,11 @@ class CapacitorBluetoothService {
   private _scanActive = false;
   private _scanUnsupported = false;
   private static AUTO_CONNECT_SETTLE_MS = 2000;
+  // After the rig drops on its own, wait this long before watching for it
+  // again (bluetooth.ts does the same in its gattserverdisconnected handler).
+  private static RECONNECT_AFTER_DROP_MS = 15000;
+  private _droppedAt = 0;
+  private _dropWaitTimer: number | null = null;
   // Only used if scanning is unavailable: blind connect attempts this far apart.
   private static AUTO_RETRY_MS = 4000;
 
@@ -341,12 +346,29 @@ class CapacitorBluetoothService {
 
   private _startAutoLoop() {
     if (this._autoLoopRunning || !this._autoShouldRun()) return;
+    // Still inside the post-drop wait: come back when it's over. Whoever
+    // asks to start the loop meanwhile (settings sync, a cancelled picker)
+    // lands here too, so nothing can skip the wait.
+    const left = CapacitorBluetoothService.RECONNECT_AFTER_DROP_MS - (Date.now() - this._droppedAt);
+    if (left > 0) {
+      if (this._dropWaitTimer === null) {
+        this._dropWaitTimer = window.setTimeout(() => {
+          this._dropWaitTimer = null;
+          this._startAutoLoop();
+        }, left);
+      }
+      return;
+    }
     this._autoLoopRunning = true;
     void this._watchForRig();
   }
 
   private async _stopAutoLoop(): Promise<void> {
     this._autoLoopRunning = false;
+    if (this._dropWaitTimer !== null) {
+      clearTimeout(this._dropWaitTimer);
+      this._dropWaitTimer = null;
+    }
     if (this._autoTimer !== null) {
       clearTimeout(this._autoTimer);
       this._autoTimer = null;
@@ -552,8 +574,9 @@ class CapacitorBluetoothService {
     this.updateState({ connected: false, heating: false, deviceType: null, postConnectSyncing: false });
     this.deviceName = null;
     this.resetLink();
-    // Rig dropped on its own (died, out of range): watch for it to come back.
-    // The settle wait applies from the moment it is seen again.
+    // Rig dropped on its own (died, out of range): after the post-drop wait,
+    // watch for it to come back, then the settle wait once it is seen.
+    this._droppedAt = Date.now();
     this._startAutoLoop();
   }
 
