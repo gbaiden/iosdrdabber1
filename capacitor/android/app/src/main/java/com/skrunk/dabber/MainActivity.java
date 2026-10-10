@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         initialPlugins.add(ApkInstallerPlugin.class);
+        initialPlugins.add(KeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

@@ -39,8 +39,9 @@ console.log("\n[1/3] Building web app...");
 execSync("npx tsc -b && npx vite build", { stdio: "inherit", cwd: ROOT });
 
 // Step 2: Copy to Capacitor
-console.log("\n[2/3] Copying to Capacitor...");
-execSync("npx cap copy android", { stdio: "inherit", cwd: CAPACITOR });
+// sync, not copy: it also registers any native plugins added since last time.
+console.log("\n[2/3] Syncing to Capacitor...");
+execSync("npx cap sync android", { stdio: "inherit", cwd: CAPACITOR });
 
 // Step 3: Build APK
 console.log(`\n[3/3] Building Android APK...`);

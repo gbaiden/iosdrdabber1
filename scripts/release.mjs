@@ -231,7 +231,8 @@ if (SKIP_APK) {
 } else {
   step(3, TOTAL, `Android APK (${IS_RELEASE ? 'release' : 'debug'})`);
 
-  run('npx cap copy android', CAPACITOR);
+  // sync, not copy: it also registers any native plugins added since last time.
+  run('npx cap sync android', CAPACITOR);
 
   // JAVA_HOME is forced here rather than inherited: gradlew.bat resolves its JVM
   // from JAVA_HOME first, so this is what actually pins the build to a supported

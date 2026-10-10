@@ -11,6 +11,7 @@ import { bluetoothService } from "./services";
 import { checkForUpdate } from "./services/update";
 import UpdateDialog from "./components/UpdateDialog";
 import FireRing from "./components/FireRing";
+import { askNotificationPermission, appInBackground, notifyLowBattery } from "./services/notify";
 import BottomNav from "./components/BottomNav";
 import HalloweenBats from "./components/HalloweenBats";
 import HalloweenSpider from "./components/HalloweenSpider";
@@ -317,6 +318,8 @@ export default function App() {
     setLowBatteryEnabled(checked);
     writeAppSetting('lowBatteryEnabled', checked);
     if (checked) {
+      // A tap, so the browser will show the notification permission prompt.
+      void askNotificationPermission();
       // Re-arming: clear persistent dismissal + per-crossing guard.
       writeAppSetting('lowBatteryDismissed', false);
       setLowBatteryDismissed(false);
@@ -363,9 +366,23 @@ export default function App() {
       if (lowBatteryEnabled && !lowBatteryDismissed) {
         setShowLowBatteryDialog(true);
       }
+      // Off screen the popup can't be seen, so also send a system
+      // notification. The popup is still waiting when they come back.
+      if (lowBatteryEnabled && appInBackground()) {
+        void notifyLowBattery(battery);
+      }
     }
     lowBatteryPrevRef.current = battery;
   }, [state.connected, state.battery, state.charging, lowBatteryThreshold, lowBatteryEnabled, lowBatteryDismissed]);
+
+  // Ask for notification permission once, the first time a rig connects with
+  // low battery alerts on (they're on by default). Already answered: no-op.
+  const notifyAskedRef = useRef(false);
+  useEffect(() => {
+    if (!state.connected || !lowBatteryEnabled || notifyAskedRef.current) return;
+    notifyAskedRef.current = true;
+    void askNotificationPermission();
+  }, [state.connected, lowBatteryEnabled]);
 
   const dismissLowBattery = useCallback(() => setShowLowBatteryDialog(false), []);
   const dontShowLowBattery = useCallback(() => {

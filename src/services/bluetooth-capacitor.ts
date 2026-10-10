@@ -4,6 +4,7 @@ import {
   numbersToDataView,
 } from "@capacitor-community/bluetooth-le";
 import type { DeviceCurvePoint, DeviceStats } from "./bluetooth";
+import { keepAliveConnected, keepAliveStop, keepAliveWaiting } from "./keepAlive";
 
 // UUIDs (128-bit format required by Capacitor BLE)
 const SERVICE_UUID = numberToUUID(0xfee7);
@@ -325,7 +326,10 @@ class CapacitorBluetoothService {
   setAutoConnectEnabled(enabled: boolean): void {
     this._autoConnectEnabled = enabled;
     if (enabled) this._startAutoLoop();
-    else void this._stopAutoLoop();
+    else {
+      void this._stopAutoLoop();
+      if (!this.state.connected) keepAliveStop();
+    }
   }
 
   startBackgroundScan(): void {
@@ -480,6 +484,7 @@ class CapacitorBluetoothService {
       this.readFirmware();
       this.updateState({ connected: true, deviceType: this.deviceType, a3ReceivedCount: 0, a9ReceivedCount: 0 });
       this._startPostConnectTimer();
+      keepAliveConnected(null);
       await this.syncTime();
       return true;
     } catch {
@@ -545,6 +550,7 @@ class CapacitorBluetoothService {
 
       try { localStorage.setItem('switch2_device_id', this.deviceId); } catch (_) {}
       try { localStorage.setItem('switch2_device_type', deviceType); } catch (_) {}
+      keepAliveConnected(this.deviceName);
 
       return true;
     } catch (e) {
@@ -577,6 +583,10 @@ class CapacitorBluetoothService {
     // Rig dropped on its own (died, out of range): after the post-drop wait,
     // watch for it to come back, then the settle wait once it is seen.
     this._droppedAt = Date.now();
+    // Keep the background service up while auto-connect waits for the rig;
+    // it couldn't be restarted from the background later.
+    if (this._autoConnectEnabled) keepAliveWaiting();
+    else keepAliveStop();
     this._startAutoLoop();
   }
 
@@ -594,6 +604,7 @@ class CapacitorBluetoothService {
 
   async disconnect(): Promise<void> {
     this._userDisconnected = true;
+    keepAliveStop();
     await this._stopAutoLoop();
     if (this.deviceId) {
       try { await BleClient.stopNotifications(this.deviceId, this.svcUuid, this.notifyUuid); } catch { /* ignore */ }

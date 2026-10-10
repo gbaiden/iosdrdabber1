@@ -15,6 +15,10 @@ const config: CapacitorConfig = {
     },
   },
   plugins: {
+    LocalNotifications: {
+      smallIcon: "ic_stat_notify",
+      iconColor: "#191C33",
+    },
     BluetoothLe: {
       displayStrings: {
         scanning: "Scanning for Switch...",
