@@ -21,7 +21,9 @@ src/
   services/
     index.ts            — IBluetoothService interface + proxy that resolves to web or native BLE
     bluetooth.ts        — Web Bluetooth implementation (all BLE commands, notification handlers, LIGHT_MODES, write queue)
-    bluetooth-native.ts — Tauri native BLE via @mnlphlp/plugin-blec (mirrors bluetooth.ts API)
+    bluetooth-capacitor.ts — native BLE service, used by the phone apps AND the desktop app
+    ble-client.ts       — picks the BleClient: Capacitor plugin (phones) or ble-tauri.ts (desktop)
+    ble-tauri.ts        — BleClient stand-in over src-tauri's native BLE, plus the desktop device picker
     profileCodec.ts     — encode/decode share codes, validateCurve() for temp/time clamping
   hooks/
     useDevice.ts        — React hook wrapping bluetoothService, exposes state + all actions
@@ -30,6 +32,7 @@ src/
     LightDrawer.tsx      — light settings panel (brightness, stealth toggle, mode picker) — lazy loaded
     StatsDrawer.tsx      — device statistics grid — lazy loaded
     ProfileShare.tsx     — profile export/import modal with curve support — lazy loaded
+src-tauri/              — Windows/macOS app (Tauri); src/ble.rs is the btleplug BLE layer
 scripts/
   build.mjs             — build script with auto-incrementing decimal versioning
   build-state.json      — counters for test/release builds
@@ -166,7 +169,7 @@ No CRC on individual packets. The device validates packet well-formedness by che
 - **Celsius byte overflow**: The C byte in curve points overflows above ~536°F (282°C), but the device reads temp from Fahrenheit bytes only, so this is cosmetic. The codec still writes it correctly.
 - **Write queue**: All commands serialize through `writeQueue` — be careful not to skip it for bulk writes.
 - **Hold protection**: 3s guard after hold entry ignores notification-driven hold exit (the entry sequence does stop→mode→temp→start, which could prematurely cancel hold).
-- **Tauri native BLE**: The `bluetooth-native.ts` file mirrors `bluetooth.ts` but uses `@mnlphlp/plugin-blec`. It is loaded only in Tauri builds. The proxy in `services/index.ts` auto-detects Tauri at runtime.
+- **Desktop app (Tauri)**: there is no separate desktop BLE service. `src-tauri/src/ble.rs` (btleplug) exposes commands shaped like the Capacitor BluetoothLe plugin, `ble-tauri.ts` wraps them as a BleClient, and `services/index.ts` loads `bluetooth-capacitor.ts` when it sees `window.__TAURI_INTERNALS__`. Scans report live advertisements only (btleplug's `peripherals()` also lists devices seen earlier that may be off, so it is never used to decide the rig is there). Built by `.github/workflows/desktop.yml`, unsigned.
 - **Per-profile state**: aa/ab handlers store curves per-profile (not just active profile). Same for a3/a5/a7. All handlers merge into the `profileTemps`/`profileModes`/`profileHoldTimes`/`profileCustomCurves` records.
 - **On connect, device sends a3×5, a5×5, a7×5 in a burst**. The app waits for a9ReceivedCount >= 1 and a3ReceivedCount >= 5 (or 8s timeout) before showing profile UI.
 
