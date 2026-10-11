@@ -101,6 +101,22 @@ step(0, TOTAL, 'Preflight checks');
 if (!existsSync(GRADLE))      die(`build.gradle not found at ${GRADLE}`);
 if (!existsSync(LATEST_JSON)) die(`latest.json not found at ${LATEST_JSON}`);
 
+// Every package in package.json has to be installed BEFORE the version bump.
+// A dependency added since the last `npm install` otherwise fails the web
+// build after build.gradle was already bumped, and the next run bumps again.
+{
+  const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf-8'));
+  const wanted = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+  const missing = wanted.filter((name) => !existsSync(resolve(ROOT, 'node_modules', name, 'package.json')));
+  if (missing.length) {
+    die(
+      `${missing.length} package(s) not installed: ${missing.join(', ')}`,
+      'Run `npm install` in the project folder, then run the release again. Nothing was bumped.',
+    );
+  }
+  ok('all packages installed');
+}
+
 const gradleSrc = readFileSync(GRADLE, 'utf-8');
 
 const codeMatch = gradleSrc.match(/versionCode\s+(\d+)/);
