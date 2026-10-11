@@ -76,6 +76,15 @@ jobs:
       - name: Build app
         run: npx tauri build ${{ matrix.args }}
 
+      - name: Check the Mac app
+        if: matrix.platform == 'macos'
+        run: |
+          APP=$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app)
+          # Without the usage string macOS kills the app the first time it touches Bluetooth.
+          plutil -p "$APP/Contents/Info.plist" | grep NSBluetoothAlwaysUsageDescription
+          lipo -archs "$APP/Contents/MacOS/"* 
+          codesign -dv "$APP" 2>&1 | grep -i "signature"
+
       - name: Collect installer
         run: |
           mkdir -p out
