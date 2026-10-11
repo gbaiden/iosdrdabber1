@@ -2,6 +2,15 @@ import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import ApkInstaller from "./apk-installer";
+import type { Update } from "@tauri-apps/plugin-updater";
+
+// Windows app (Tauri): its own signed feed at update.skrunk.org/desktop/,
+// read by the Tauri updater plugin. The Mac and Linux apps don't update
+// themselves (yet).
+const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const isWindowsApp = isTauri && /Windows/i.test(navigator.userAgent);
+let pendingDesktopUpdate: Update | null = null;
+export const DESKTOP_UPDATE_URL = "desktop";
 
 const UPDATE_URL = "https://update.skrunk.org/latest.json";
 
@@ -34,7 +43,43 @@ async function getCurrentVersionCode(): Promise<number> {
   return cachedVersionCode;
 }
 
+async function checkForDesktopUpdate(): Promise<UpdateCheckResult | null> {
+  try {
+    const { check } = await import("@tauri-apps/plugin-updater");
+    const update = await check({ timeout: 10000 });
+    if (!update) return null;
+    pendingDesktopUpdate = update;
+    return {
+      available: true,
+      versionName: update.version,
+      changelog: update.body ?? "",
+      apkUrl: DESKTOP_UPDATE_URL,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function installDesktopUpdate(onProgress?: DownloadProgressCallback): Promise<void> {
+  const update = pendingDesktopUpdate;
+  if (!update) throw new Error("No update to install");
+  let total = 0;
+  let downloaded = 0;
+  await update.downloadAndInstall((event) => {
+    if (event.event === "Started") total = event.data.contentLength ?? 0;
+    else if (event.event === "Progress") {
+      downloaded += event.data.chunkLength;
+      onProgress?.(downloaded, total);
+    }
+  });
+  // Windows closes the app itself to run the installer, which reopens it.
+  // Elsewhere, restart into the new version.
+  const { relaunch } = await import("@tauri-apps/plugin-process");
+  await relaunch();
+}
+
 export async function checkForUpdate(): Promise<UpdateCheckResult | null> {
+  if (isWindowsApp) return checkForDesktopUpdate();
   // The update feed only ships APKs. On iOS (and the web) there is nothing
   // this flow can install, so never offer it there.
   if (Capacitor.getPlatform() !== "android") return null;
@@ -71,6 +116,7 @@ export async function downloadAndInstall(
   apkUrl: string,
   onProgress?: DownloadProgressCallback,
 ): Promise<void> {
+  if (apkUrl === DESKTOP_UPDATE_URL) return installDesktopUpdate(onProgress);
   const resp = await fetch(apkUrl);
   const total = parseInt(resp.headers.get("content-length") || "0", 10);
   const reader = resp.body!.getReader();

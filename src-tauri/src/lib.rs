@@ -75,6 +75,10 @@ async fn ble_stop_notifications(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // In-app updates (Windows; see src/services/update.ts) and the
+        // restart after one.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let handle = app.handle().clone();
             let sink: ble::Sink = std::sync::Arc::new(move |event, payload| {

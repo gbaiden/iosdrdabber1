@@ -48,6 +48,18 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFNEVDODFEREY5M0VEOTAKUldTUTdaUGZIY2hPTGk4WXZJQ1JuWVVIZEkzRm5QU0NlcGVLeXZhVHlOWVNOMUJ2bTdhd2h5K0oK",
+      "endpoints": [
+        "https://update.skrunk.org/desktop/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

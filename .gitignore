@@ -35,3 +35,6 @@ dist-updates/apks/
 android test/*.apk
 android release/*.apk
 *.ipa
+
+# Desktop updater signing key: lives in the TAURI_SIGNING_PRIVATE_KEY secret, never in git
+*.key

@@ -13,6 +13,11 @@ name: Desktop build
 #
 # Run it: GitHub > Actions > "Desktop build" > Run workflow.
 # Uses the same VITE_SUPABASE_* secrets as the iOS build.
+#
+# Windows in-app updates: with the TAURI_SIGNING_PRIVATE_KEY secret set, the
+# Windows build is signed for the updater and the release also gets
+# desktop-latest.json. Upload the installer to update.skrunk.org/desktop/
+# first, then desktop-latest.json there as latest.json.
 
 on:
   workflow_dispatch:
@@ -84,7 +89,21 @@ jobs:
           echo "name=$V" >> "$GITHUB_OUTPUT"
           node -e "const f='src-tauri/tauri.conf.json',fs=require('fs'),c=JSON.parse(fs.readFileSync(f));c.version='$V';fs.writeFileSync(f,JSON.stringify(c,null,2))"
 
+      - name: Updater signing (Windows)
+        if: matrix.platform == 'windows'
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set, this Windows build can't be offered as an in-app update"
+          else
+            node -e "const f='src-tauri/tauri.conf.json',fs=require('fs'),c=JSON.parse(fs.readFileSync(f));c.bundle.createUpdaterArtifacts=true;fs.writeFileSync(f,JSON.stringify(c,null,2))"
+          fi
+
       - name: Build app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.platform == 'windows' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: npx tauri build ${{ matrix.args }}
 
       - name: Check the Mac app
@@ -101,7 +120,13 @@ jobs:
           mkdir -p out
           V="${{ steps.ver.outputs.name }}"
           if [ "${{ matrix.platform }}" = windows ]; then
-            cp src-tauri/target/release/bundle/nsis/*.exe "out/skrunkcontroller-v$V-windows-setup.exe"
+            EXE="out/skrunkcontroller-v$V-windows-setup.exe"
+            cp src-tauri/target/release/bundle/nsis/*.exe "$EXE"
+            SIG=$(ls src-tauri/target/release/bundle/nsis/*.exe.sig 2>/dev/null | head -n1)
+            if [ -n "$SIG" ]; then
+              node scripts/make-desktop-update.mjs "$EXE" "$SIG" out/desktop-latest.json
+              cat out/desktop-latest.json
+            fi
           elif [ "${{ matrix.platform }}" = linux ]; then
             cp src-tauri/target/release/bundle/deb/*.deb out/app.deb
           else
@@ -175,5 +200,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Desktop $V (build ${{ github.run_number }})" \
-            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway. Linux: flatpak install --user <file>.flatpak" \
+            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway. Linux: flatpak install --user <file>.flatpak. Windows in-app update: upload the .exe to update.skrunk.org/desktop/ first, then desktop-latest.json there as latest.json." \
             --prerelease
