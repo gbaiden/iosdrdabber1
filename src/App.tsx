@@ -158,7 +158,9 @@ export default function App() {
 
   // Native app promo for Android web visitors (not shown inside the native app itself)
   const isAndroid = /android/i.test(navigator.userAgent);
-  const isNativeApp = typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform();
+  // Phone apps (Capacitor) and the desktop app (Tauri).
+  const isNativeApp = typeof window !== 'undefined'
+    && (!!(window as any).Capacitor?.isNativePlatform() || '__TAURI_INTERNALS__' in window);
   const [showNativePromo, setShowNativePromo] = useState(() => {
     return !isNativeApp && isAndroid && !readAppSettings().nativePromoDismissed;
   });

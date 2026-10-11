@@ -1,0 +1,117 @@
+name: Desktop build
+
+# Builds the Windows and macOS apps (Tauri, native Bluetooth) on GitHub
+# runners and publishes them together as one GitHub release.
+#
+#   Windows: skrunkcontroller-v<ver>-windows-setup.exe  (per-user installer, no admin)
+#   macOS:   skrunkcontroller-v<ver>-macos.dmg          (Apple Silicon + Intel)
+#
+# Both are unsigned: Windows shows a SmartScreen "unknown publisher" warning
+# (More info > Run anyway), macOS needs Open Anyway in System Settings >
+# Privacy & Security the first time.
+#
+# Run it: GitHub > Actions > "Desktop build" > Run workflow.
+# Uses the same VITE_SUPABASE_* secrets as the iOS build.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            args: ""
+          - os: macos-15
+            platform: macos
+            args: "--target universal-apple-darwin"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ]; then echo "::warning::VITE_SUPABASE_URL secret not set, Social won't work in this build"; fi
+          npx tsc -b
+          npx vite build
+
+      - name: Version from dist-updates/latest.json
+        id: ver
+        run: |
+          V=$(node -p "require('./dist-updates/latest.json').versionName")
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          node -e "const f='src-tauri/tauri.conf.json',fs=require('fs'),c=JSON.parse(fs.readFileSync(f));c.version='$V';fs.writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - name: Build app
+        run: npx tauri build ${{ matrix.args }}
+
+      - name: Collect installer
+        run: |
+          mkdir -p out
+          V="${{ steps.ver.outputs.name }}"
+          if [ "${{ matrix.platform }}" = windows ]; then
+            cp src-tauri/target/release/bundle/nsis/*.exe "out/skrunkcontroller-v$V-windows-setup.exe"
+          else
+            cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "out/skrunkcontroller-v$V-macos.dmg"
+          fi
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: out/*
+          retention-days: 30
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./dist-updates/latest.json').versionName")
+          TAG="desktop-v$V-${{ github.run_number }}"
+          ls -lh out
+          gh release create "$TAG" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Desktop $V (build ${{ github.run_number }})" \
+            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway." \
+            --prerelease

@@ -1,8 +1,6 @@
-import {
-  BleClient,
-  numberToUUID,
-  numbersToDataView,
-} from "@capacitor-community/bluetooth-le";
+import { numberToUUID, numbersToDataView } from "@capacitor-community/bluetooth-le";
+// The Capacitor plugin on the phones, src-tauri's native BLE on desktop.
+import { BleClient } from "./ble-client";
 import type { DeviceCurvePoint, DeviceStats } from "./bluetooth";
 import { keepAliveConnected, keepAliveLooking, keepAliveStop, keepAliveWaiting } from "./keepAlive";
 import { Capacitor } from "@capacitor/core";

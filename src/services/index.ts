@@ -48,6 +48,10 @@ import { bluetoothService as webService } from "./bluetooth";
 // addJavascriptInterface (Android) or WKUserScript (iOS).
 const hasWindow = typeof window !== "undefined";
 const isCapacitor = hasWindow && typeof (window as any).Capacitor !== "undefined";
+// Tauri (the Windows / macOS app) sets this before any JS runs too. It uses
+// the same service as the phones, over native BLE instead of the plugin.
+const isTauri = hasWindow && "__TAURI_INTERNALS__" in window;
+const isNative = isCapacitor || isTauri;
 
 
 let _service: IBluetoothService | null = null;
@@ -56,7 +60,7 @@ let _servicePromise: Promise<IBluetoothService> | null = null;
 async function getService(): Promise<IBluetoothService> {
   if (_service) return _service as IBluetoothService;
 
-  if (isCapacitor) {
+  if (isNative) {
     try {
       const { bluetoothService: capService } = await import("./bluetooth-capacitor");
       _service = capService as any;
@@ -88,7 +92,7 @@ class BluetoothServiceProxy implements IBluetoothService {
     });
   }
 
-  isSupported() { return isCapacitor || this.service.isSupported(); }
+  isSupported() { return isNative || this.service.isSupported(); }
   hasPermissionsBackend() { return this.service.hasPermissionsBackend(); }
   setStateCallback(cb: (state: Partial<import("./bluetooth").DeviceState>) => void) {
     this.pendingCallback = cb;
