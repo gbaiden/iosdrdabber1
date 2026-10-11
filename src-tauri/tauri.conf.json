@@ -53,7 +53,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFNEVDODFEREY5M0VEOTAKUldTUTdaUGZIY2hPTGk4WXZJQ1JuWVVIZEkzRm5QU0NlcGVLeXZhVHlOWVNOMUJ2bTdhd2h5K0oK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBQjc4Qjc2NzdEREI3MUUKUldRZXQ5MTNkb3UzMmc4NFhEaXcxSVNrNjJ1aXNPa2kxZGNFTVNpN0Y4UEovKzVZZFRzaGI4bTIK",
       "endpoints": [
         "https://update.skrunk.org/desktop/latest.json"
       ],

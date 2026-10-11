@@ -38,3 +38,4 @@ android release/*.apk
 
 # Desktop updater signing key: lives in the TAURI_SIGNING_PRIVATE_KEY secret, never in git
 *.key
+*.key.pub
