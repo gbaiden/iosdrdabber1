@@ -1,5 +1,5 @@
 import { getSupabase, isSocialConfigured } from "./supabase";
-import { matchDevice, type RigType } from "./socialDevices";
+import { ownedDevice, type RigType } from "./socialDevices";
 import {
   emptyProfileNames,
   normalizeProfileName,
@@ -106,16 +106,19 @@ export async function profileNamesAvailable(): Promise<boolean> {
 
 /**
  * The connected rig's slot and the names stored on it, refreshing the local
- * copy on the way. Finds or creates the slot exactly as a sync does, so a rig
- * seen for the first time can be named before its first upload.
+ * copy on the way. Null for a rig that isn't on the account yet; once the user
+ * says it's theirs it can be named before its first upload.
  */
 export async function loadProfileNames(
   type: RigType,
   serial: string | null,
   deviceName: string | null,
-): Promise<RigProfileNames> {
+): Promise<RigProfileNames | null> {
   const sb = await getSupabase();
-  const deviceId = await matchDevice(deviceName, type, serial);
+  // A rig that isn't on the account has nowhere to keep names (and naming one
+  // must not add it): null until the user says it's theirs.
+  const deviceId = await ownedDevice(deviceName, type, serial);
+  if (!deviceId) return null;
 
   const { data, error } = await sb
     .from("device_profile_names")

@@ -13,8 +13,8 @@ interface Props {
    */
   showExternal?: boolean;
   /**
-   * Whether the bar can be tucked away. Web only: inside the APK the bar is
-   * the whole navigation and it stays put.
+   * Whether the bar can be tucked away. On everywhere now (the handle stays on
+   * screen, so the navigation is never lost); kept as a switch just in case.
    */
   allowHide?: boolean;
   /** Halloween season: Neko wears a witch's hat and there are pumpkins. */

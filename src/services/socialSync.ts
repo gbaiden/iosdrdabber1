@@ -3,7 +3,7 @@ import type { DeviceState } from "./bluetooth";
 import { encodeProfiles } from "./profileCodec";
 import type { CurvePoint } from "./profileCodec";
 import { getSupabase } from "./supabase";
-import { matchDevice, repairDeviceStats, type RigType } from "./socialDevices";
+import { clearClaimedRigs, ownedDevice, repairDeviceStats, type RigType } from "./socialDevices";
 import { clearProfileNameCache } from "./socialProfileNames";
 
 /**
@@ -70,7 +70,8 @@ function readLastSync(type: string): number {
 
 export interface SyncResult {
   synced: boolean;
-  reason?: "unchanged" | "too-soon" | "not-ready" | "rig-changed";
+  /** not-yours: the rig isn't on this account (the app asks "is this your rig?"). */
+  reason?: "unchanged" | "too-soon" | "not-ready" | "rig-changed" | "not-yours";
   deviceId?: string;
 }
 
@@ -166,7 +167,10 @@ export async function syncDevice(
   const { data: auth } = await sb.auth.getSession();
   if (!auth.session) return { synced: false, reason: "not-ready" };
 
-  const deviceId = await matchDevice(id.name, rig, id.serial);
+  // Only rigs on the account. A rig that isn't gets asked about, never added
+  // here: that is how a friend's rig used to land on someone's profile.
+  const deviceId = await ownedDevice(id.name, rig, id.serial);
+  if (!deviceId) return { synced: false, reason: "not-yours" };
 
   // Every await is a chance for the rig to have been swapped. Writing this
   // connection's numbers after that would land them on the right slot, but
@@ -232,7 +236,7 @@ export async function repairStats(
     throw new Error("The rig hasn't finished sending its stats. Give it a few seconds and try again.");
   }
 
-  const deviceId = await matchDevice(id.name, state.deviceType as RigType, id.serial);
+  const deviceId = await ownedDevice(id.name, state.deviceType as RigType, id.serial);
   if (deviceId !== slotId) {
     throw new Error("That isn't the rig you're connected to. Connect it, then press Fix stats on it.");
   }
@@ -264,4 +268,5 @@ export function clearSyncState(): void {
     }
   } catch { /* nothing to do */ }
   clearProfileNameCache();
+  clearClaimedRigs();
 }

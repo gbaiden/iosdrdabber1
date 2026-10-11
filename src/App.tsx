@@ -180,6 +180,8 @@ export default function App() {
   // the rig's profile names too: removing a rig in there would otherwise leave
   // the name field pointing at a slot that no longer exists.
   const [socialOn, setSocialOn] = useState(readSocialEnabled);
+  // Bumped when the user says a rig is theirs, so names and sync pick it up.
+  const [rigClaimTick, setRigClaimTick] = useState(0);
   const [socialVisit, setSocialVisit] = useState(0);
   const changeView = useCallback((next: NavView) => {
     if (navView === "social" && next !== "social") {
@@ -697,6 +699,10 @@ export default function App() {
       force: true,
       stillCurrent: () => bluetoothService.getState().connectionId === conn,
     });
+    if (!res.synced && res.reason === 'not-yours') {
+      setRigPrompt({ connection: conn, name: snap.linkName, type: snap.deviceType as 'switch2' | 'switchgo', serial: snap.linkSerial! });
+      throw new Error("This rig isn't on your profile yet.");
+    }
     if (!res.synced && (res.reason === 'not-ready' || res.reason === 'rig-changed')) {
       throw new Error("The rig is still sending its data. Give it a few seconds and try again.");
     }
@@ -749,7 +755,7 @@ export default function App() {
     // the a3 burst. Without it the first push would go out curve-less and
     // nothing would ever re-run to correct it.
   }, [isConnected, state.connectionId, state.stats, state.linkA3, state.linkSerial,
-      state.postConnectSyncing, state.profileCustomCurves]);
+      state.postConnectSyncing, state.profileCustomCurves, rigClaimTick]);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -1006,7 +1012,10 @@ export default function App() {
               });
 
         const loaded = await svc.loadProfileNames(type, serial, deviceName);
-        if (!cancelled) setRigNames({ connection, ...loaded, status: 'ready' });
+        if (cancelled) return;
+        // Not on the account (yet): no names, and nothing gets created.
+        if (!loaded) { setRigNames(null); return; }
+        setRigNames({ connection, ...loaded, status: 'ready' });
       } catch {
         // Offline, the free project asleep, or the account at its rig limit.
         // Whatever is showing stays up, read-only.
@@ -1018,7 +1027,7 @@ export default function App() {
     })();
 
     return () => { cancelled = true; };
-  }, [namesWanted, state.deviceType, connectionKey, socialVisit, state.linkSerial]);
+  }, [namesWanted, state.deviceType, connectionKey, socialVisit, state.linkSerial, rigClaimTick]);
 
   // Only names that belong to this connection. Anything older is a rig that
   // has since disconnected, or a different rig altogether.
@@ -1050,21 +1059,94 @@ export default function App() {
     }
   }, []);
 
-  // Skrunkle support modal — shown once after first successful profile load
+  // Skrunkle support modal: once ever, the first time the app opens. Waits for
+  // the update and native-app popups so they never stack.
   const [showSkrunkleModal, setShowSkrunkleModal] = useState(false);
   const skrunkleShownRef = useRef(false);
   useEffect(() => {
-    if (!profilesLoading && state.connected && !skrunkleShownRef.current) {
-      if (readAppSettings().skrunkleShown === null) {
-        skrunkleShownRef.current = true;
-        setShowSkrunkleModal(true);
-      }
-    }
-  }, [profilesLoading, state.connected]);
+    if (skrunkleShownRef.current || updateInfo || showNativePromo) return;
+    skrunkleShownRef.current = true;
+    if (readAppSettings().skrunkleShown !== null) return;
+    const t = window.setTimeout(() => setShowSkrunkleModal(true), 800);
+    return () => { window.clearTimeout(t); skrunkleShownRef.current = false; };
+  }, [updateInfo, showNativePromo]);
   const dismissSkrunkle = (support: boolean) => {
     writeAppSetting('skrunkleShown', support ? 'yes' : 'no');
     setShowSkrunkleModal(false);
   };
+
+  // "Is this your rig?" With Social on, a rig that isn't on the profile is
+  // asked about once per connection instead of being added on its own (which
+  // is how friends' rigs used to end up in people's stats).
+  const [rigPrompt, setRigPrompt] = useState<{
+    connection: number; name: string | null; type: 'switch2' | 'switchgo'; serial: string;
+  } | null>(null);
+  const rigCheckedRef = useRef<number | null>(null);
+  useEffect(() => {
+    const snap = bluetoothService.getState();
+    if (!socialOn || !isConnected || state.postConnectSyncing) return;
+    if (state.linkA3 < 5 || !snap.linkSerial || !snap.deviceType) return;
+    const conn = snap.connectionId;
+    if (rigCheckedRef.current === conn) return;
+    rigCheckedRef.current = conn;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [{ getSupabase, isSocialConfigured }, devices] = await Promise.all([
+          import('./services/supabase'),
+          import('./services/socialDevices'),
+        ]);
+        if (!isSocialConfigured()) return;
+        const sb = await getSupabase();
+        if (!(await sb.auth.getSession()).data.session) return;
+        const type = snap.deviceType as 'switch2' | 'switchgo';
+        if (await devices.isRigIgnored(snap.linkSerial)) return;
+        if (await devices.ownedDevice(snap.linkName, type, snap.linkSerial)) return;
+        if (cancelled || bluetoothService.getState().connectionId !== conn) return;
+        setRigPrompt({ connection: conn, name: snap.linkName, type, serial: snap.linkSerial! });
+      } catch {
+        // Offline or asleep: ask on the next connection instead.
+        rigCheckedRef.current = null;
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [socialOn, isConnected, state.connectionId, state.linkA3, state.linkSerial, state.postConnectSyncing]);
+
+  // The popup belongs to the connection it was asked on.
+  useEffect(() => {
+    if (rigPrompt && (!isConnected || state.connectionId !== rigPrompt.connection)) setRigPrompt(null);
+  }, [rigPrompt, isConnected, state.connectionId]);
+
+  const [rigClaiming, setRigClaiming] = useState(false);
+  const answerRigPrompt = useCallback(async (answer: 'yes' | 'no' | 'never') => {
+    const rig = rigPrompt;
+    if (!rig) return;
+    const devices = await import('./services/socialDevices');
+    if (answer !== 'yes') {
+      await devices.ignoreRig(rig.serial, answer === 'never');
+      setRigPrompt(null);
+      return;
+    }
+    setRigClaiming(true);
+    try {
+      await devices.claimRig(rig.name, rig.type, rig.serial);
+      setRigPrompt(null);
+      setRigClaimTick((t) => t + 1);
+      // First upload straight away, past the five minute floor.
+      const { syncDevice } = await import('./services/socialSync');
+      const snap = bluetoothService.getState();
+      if (snap.connectionId === rig.connection) {
+        await syncDevice(snap, {
+          force: true,
+          stillCurrent: () => bluetoothService.getState().connectionId === rig.connection,
+        }).catch(() => {});
+      }
+    } catch {
+      // Offline, or the account is at its rig limit. The popup stays so they can retry.
+    } finally {
+      setRigClaiming(false);
+    }
+  }, [rigPrompt]);
 
   const profileLoadCount = Math.min(state.a3ReceivedCount, 5);
 
@@ -1560,6 +1642,35 @@ export default function App() {
         </div>
       )}
 
+      {/* Is this your rig? */}
+      {rigPrompt && !showSkrunkleModal && (
+        <div className="disclaimer-overlay">
+          <div className="disclaimer-box">
+            <h2 className="disclaimer-title">is this your rig?</h2>
+            <p className="disclaimer-body">
+              <strong>{rigPrompt.name || (rigPrompt.type === 'switchgo' ? 'Switch Go' : 'Switch 2')}</strong>
+              <br />
+              <span className="rig-prompt-hint">Yes adds its sessions to your stats.</span>
+            </p>
+            <button
+              className="disclaimer-btn rig-prompt-yes"
+              disabled={rigClaiming}
+              onClick={() => answerRigPrompt('yes')}
+            >
+              {rigClaiming ? 'Adding…' : 'Yes'}
+            </button>
+            <div className="clean-btn-row rig-prompt-row">
+              <button className="disclaimer-btn clean-dismiss-btn" disabled={rigClaiming} onClick={() => answerRigPrompt('no')}>
+                No
+              </button>
+              <button className="disclaimer-btn clean-dismiss-btn" disabled={rigClaiming} onClick={() => answerRigPrompt('never')}>
+                No, don't ask again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Skrunkle support modal */}
       {showSkrunkleModal && (
         <div className="disclaimer-overlay">
@@ -1751,16 +1862,15 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Now rendered in the APK too, not just on the web. Deals is hidden
-          there because an external link inside the Capacitor webview would
-          navigate away from the app and drop the BLE connection, and the
-          bar cannot be tucked away there either — it is the only navigation
-          the APK has. */}
+      {/* Rendered in the native apps too. Deals is hidden there because an
+          external link inside the app's webview would navigate away from the
+          app and drop the BLE connection. The bar can be tucked away
+          everywhere: its handle always stays on screen to bring it back. */}
       <BottomNav
         view={navView}
         onViewChange={changeView}
         showExternal={!isNativeApp}
-        allowHide={!isNativeApp}
+        allowHide
         halloween={halloween}
       />
       {halloween && <HalloweenBats />}

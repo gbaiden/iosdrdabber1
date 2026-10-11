@@ -144,6 +144,115 @@ export async function matchDevice(
   }
 }
 
+/* --- "is this your rig?" ------------------------------------------------- */
+
+// Rigs answered with "No, don't ask again" on this phone, and rigs answered
+// "Yes" here, both by serial fingerprint (hashed, like everything else that
+// identifies a rig). "No" alone only lasts until the app is closed.
+const IGNORED_KEY = "switch2_ignored_rigs";
+const CLAIMED_KEY = "switch2_claimed_rigs";
+const ignoredThisSession = new Set<string>();
+
+function readKeys(key: string): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((k) => typeof k === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeKeys(key: string, keys: Set<string>): void {
+  try { localStorage.setItem(key, JSON.stringify([...keys])); } catch { /* private mode */ }
+}
+
+/** Forgets every "Yes" on this phone. On sign out, and when a rig is removed. */
+export function clearClaimedRigs(): void {
+  try { localStorage.removeItem(CLAIMED_KEY); } catch { /* nothing to do */ }
+}
+
+export async function isRigIgnored(serial: string | null | undefined): Promise<boolean> {
+  const key = await serialFingerprint(serial);
+  if (!key) return false;
+  return ignoredThisSession.has(key) || readKeys(IGNORED_KEY).has(key);
+}
+
+/** "No" (this session) or "No, don't ask again" (on this phone, for good). */
+export async function ignoreRig(serial: string | null | undefined, forever: boolean): Promise<void> {
+  const key = await serialFingerprint(serial);
+  if (!key) return;
+  ignoredThisSession.add(key);
+  if (forever) {
+    const keys = readKeys(IGNORED_KEY);
+    keys.add(key);
+    writeKeys(IGNORED_KEY, keys);
+  }
+}
+
+/**
+ * The slot of the connected rig if it is already on this account, else null.
+ * Never creates one (supabase/part30). Before part 30 has been run the lookup
+ * doesn't exist yet and every rig counts as new, so the app asks.
+ */
+export async function findDevice(
+  name: string | null | undefined,
+  type: RigType,
+  serial: string | null | undefined,
+): Promise<string | null> {
+  if (!serial) return null;
+  const [serialKey, nameKey] = await Promise.all([
+    serialFingerprint(serial),
+    deviceFingerprint(name, type),
+  ]);
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc("find_device", {
+    p_serial_key: serialKey,
+    p_name_key: nameKey,
+    p_type: type,
+  });
+  if (error) {
+    // PGRST202: no such function, i.e. part 30 not run yet.
+    if ((error as { code?: string }).code === "PGRST202") return null;
+    throw error;
+  }
+  return (data as string | null) ?? null;
+}
+
+/**
+ * The slot to sync the connected rig to, or null when it isn't the user's.
+ * A rig answered "Yes" on this phone still counts if find_device is missing.
+ */
+export async function ownedDevice(
+  name: string | null | undefined,
+  type: RigType,
+  serial: string | null | undefined,
+): Promise<string | null> {
+  const found = await findDevice(name, type, serial);
+  if (found) return found;
+  const key = await serialFingerprint(serial);
+  if (key && readKeys(CLAIMED_KEY).has(key)) return matchDevice(name, type, serial);
+  return null;
+}
+
+/** "Yes, it's mine": puts the rig on the profile and stops asking about it. */
+export async function claimRig(
+  name: string | null | undefined,
+  type: RigType,
+  serial: string,
+): Promise<string> {
+  const deviceId = await matchDevice(name, type, serial);
+  const key = await serialFingerprint(serial);
+  if (key) {
+    ignoredThisSession.delete(key);
+    const ignored = readKeys(IGNORED_KEY);
+    if (ignored.delete(key)) writeKeys(IGNORED_KEY, ignored);
+    const claimed = readKeys(CLAIMED_KEY);
+    claimed.add(key);
+    writeKeys(CLAIMED_KEY, claimed);
+  }
+  return deviceId;
+}
+
 export async function listDevices(): Promise<DeviceSlot[]> {
   const sb = await getSupabase();
   const { data } = await sb.auth.getUser();
@@ -207,6 +316,8 @@ export async function removeSlot(deviceId: string): Promise<void> {
   const sb = await getSupabase();
   const { error } = await sb.from("devices").delete().eq("id", deviceId);
   if (error) throw error;
+  // A removed rig has to be asked about again, not quietly re-added.
+  clearClaimedRigs();
 }
 
 /**

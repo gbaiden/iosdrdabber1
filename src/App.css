@@ -2833,6 +2833,9 @@ html.hw .fire-btn, html.hw .fire-btn-heating { position: relative; z-index: 1; }
 html.ios #root { padding-top: env(safe-area-inset-top, 0px); }
 html.ios .social-view { padding-top: env(safe-area-inset-top, 0px); }
 html.ios .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+/* Tucked away, the bar stops short by the home indicator's height, so the
+   handle sits above the indicator instead of under it. */
+html.ios .bottom-nav.hidden { transform: translateY(calc(100% - env(safe-area-inset-bottom, 0px))); }
 html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 
 /* ===== Session ring around FIRE (components/FireRing.tsx) =====
@@ -2854,3 +2857,8 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
   transition: stroke-dashoffset 1s linear;
 }
 @media (prefers-reduced-motion: reduce) { .fire-ring-bar { transition: none; } }
+
+/* ===== "Is this your rig?" (App.tsx) ===== */
+.rig-prompt-hint { font-size: 13px; opacity: 0.7; }
+.rig-prompt-yes { width: 100%; }
+.rig-prompt-row { margin-top: 8px; }
