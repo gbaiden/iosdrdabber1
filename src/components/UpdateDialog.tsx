@@ -1,19 +1,26 @@
 import { useState } from "react";
-import { downloadAndInstall } from "../services/update";
+import { downloadAndInstall, openUpdateDownload } from "../services/update";
 
 interface Props {
   versionName: string;
   changelog: string;
   apkUrl: string;
+  /** Linux flatpak: the button opens the download instead of installing. */
+  manual?: boolean;
   onDismiss: () => void;
 }
 
-export default function UpdateDialog({ versionName, changelog, apkUrl, onDismiss }: Props) {
+export default function UpdateDialog({ versionName, changelog, apkUrl, manual, onDismiss }: Props) {
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [total, setTotal] = useState(0);
 
   const handleUpdate = async () => {
+    if (manual) {
+      try { await openUpdateDownload(apkUrl); } catch { /* ignore */ }
+      onDismiss();
+      return;
+    }
     setDownloading(true);
     try {
       await downloadAndInstall(apkUrl, (downloaded, totalSize) => {
@@ -35,6 +42,11 @@ export default function UpdateDialog({ versionName, changelog, apkUrl, onDismiss
         <p className="disclaimer-body">
           Version <strong>{versionName}</strong> is ready to install.
         </p>
+        {manual && (
+          <p className="disclaimer-body" style={{ fontSize: 13, opacity: 0.8 }}>
+            Download the new .flatpak and install it the same way as before. Your settings carry over.
+          </p>
+        )}
         <div className="disclaimer-body" style={{
           background: "rgba(255,255,255,0.05)",
           borderRadius: 8,
@@ -71,7 +83,7 @@ export default function UpdateDialog({ versionName, changelog, apkUrl, onDismiss
         )}
         <div className="clean-btn-row">
           <button className="disclaimer-btn" onClick={handleUpdate} disabled={downloading}>
-            {downloading ? "Downloading..." : "Update"}
+            {downloading ? "Downloading..." : manual ? "Download" : "Update"}
           </button>
           <button className="disclaimer-btn clean-dismiss-btn" onClick={onDismiss} disabled={downloading}>
             Later

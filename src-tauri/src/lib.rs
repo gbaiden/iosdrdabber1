@@ -79,6 +79,8 @@ pub fn run() {
         // restart after one.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // Linux update notice: opens the new .flatpak's download.
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
             let sink: ble::Sink = std::sync::Arc::new(move |event, payload| {

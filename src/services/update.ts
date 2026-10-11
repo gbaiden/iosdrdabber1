@@ -4,11 +4,15 @@ import { Filesystem, Directory } from "@capacitor/filesystem";
 import ApkInstaller from "./apk-installer";
 import type { Update } from "@tauri-apps/plugin-updater";
 
-// Windows app (Tauri): its own signed feed at update.skrunk.org/desktop/,
-// read by the Tauri updater plugin. The Mac and Linux apps don't update
-// themselves (yet).
+// Desktop apps (Tauri) read their own feed at update.skrunk.org/desktop/.
+// Windows and Mac update themselves through the Tauri updater plugin (signed).
+// A flatpak can't, so the Linux app only learns where the new .flatpak is and
+// offers it as a download (UpdateCheckResult.manual).
+const DESKTOP_FEED_URL = "https://update.skrunk.org/desktop/latest.json";
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-const isWindowsApp = isTauri && /Windows/i.test(navigator.userAgent);
+const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+const isSelfUpdatingDesktop = isTauri && /Windows|Macintosh|Mac OS X/i.test(ua);
+const isLinuxDesktop = isTauri && /Linux/i.test(ua) && !/Android/i.test(ua);
 let pendingDesktopUpdate: Update | null = null;
 export const DESKTOP_UPDATE_URL = "desktop";
 
@@ -26,6 +30,8 @@ export interface UpdateCheckResult {
   versionName: string;
   changelog: string;
   apkUrl: string;
+  /** Nothing to install in-app: apkUrl is a download page/file to open. */
+  manual?: boolean;
 }
 
 export type DownloadProgressCallback = (downloaded: number, total: number) => void;
@@ -60,6 +66,46 @@ async function checkForDesktopUpdate(): Promise<UpdateCheckResult | null> {
   }
 }
 
+/** "1.3.10" > "1.3.9". Missing parts count as 0; anything after a "-" is ignored. */
+function isNewer(remote: string, current: string): boolean {
+  const parts = (v: string) => v.split("-")[0].split(".").map((n) => parseInt(n, 10) || 0);
+  const a = parts(remote);
+  const b = parts(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
+}
+
+async function checkForLinuxUpdate(): Promise<UpdateCheckResult | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const resp = await fetch(DESKTOP_FEED_URL, { signal: controller.signal, cache: "no-store" });
+    clearTimeout(timeout);
+    if (!resp.ok) return null;
+    const feed: { version?: string; notes?: string; linux?: { url?: string } } = await resp.json();
+    if (!feed.version || !feed.linux?.url) return null;
+    const { getVersion } = await import("@tauri-apps/api/app");
+    if (!isNewer(feed.version, await getVersion())) return null;
+    return {
+      available: true,
+      versionName: feed.version,
+      changelog: feed.notes ?? "",
+      apkUrl: feed.linux.url,
+      manual: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Opens a manual update's download in the system browser. */
+export async function openUpdateDownload(url: string): Promise<void> {
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
+}
+
 async function installDesktopUpdate(onProgress?: DownloadProgressCallback): Promise<void> {
   const update = pendingDesktopUpdate;
   if (!update) throw new Error("No update to install");
@@ -79,7 +125,8 @@ async function installDesktopUpdate(onProgress?: DownloadProgressCallback): Prom
 }
 
 export async function checkForUpdate(): Promise<UpdateCheckResult | null> {
-  if (isWindowsApp) return checkForDesktopUpdate();
+  if (isSelfUpdatingDesktop) return checkForDesktopUpdate();
+  if (isLinuxDesktop) return checkForLinuxUpdate();
   // The update feed only ships APKs. On iOS (and the web) there is nothing
   // this flow can install, so never offer it there.
   if (Capacitor.getPlatform() !== "android") return null;

@@ -431,7 +431,7 @@ export default function App() {
   const lastLitBrightness = useRef(100);
 
   // Auto-update check
-  const [updateInfo, setUpdateInfo] = useState<{ versionName: string; changelog: string; apkUrl: string } | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<{ versionName: string; changelog: string; apkUrl: string; manual?: boolean } | null>(null);
   const [latestApkUrl, setLatestApkUrl] = useState("https://update.skrunk.org/apks/skrunkcontrollerv1.1.1.apk");
 
   // Fetch the latest APK URL on mount for the native app promo
@@ -1699,6 +1699,7 @@ export default function App() {
           versionName={updateInfo.versionName}
           changelog={updateInfo.changelog}
           apkUrl={updateInfo.apkUrl}
+          manual={updateInfo.manual}
           onDismiss={() => setUpdateInfo(null)} />
       )}
 
