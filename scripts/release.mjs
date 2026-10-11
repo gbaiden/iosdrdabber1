@@ -10,6 +10,7 @@
  *   npm run release -- --skip-web        # APK + latest.json only
  *   npm run release -- --release         # release APK + release/ web dir
  *   npm run release -- --changelog "..." # skip the interactive prompt
+ *   (or put the notes in dist-updates/android-changelog.txt, first line "version: x.y.z")
  *
  * Steps:
  *   0. Preflight  — verify build.gradle / latest.json agree and the repo is sane
@@ -295,9 +296,32 @@ function toBullets(raw) {
 
 let changelog;
 
+// dist-updates/android-changelog.txt, when its first line names the version
+// being released ("version: 1.3.3"). Same pattern as ios-changelog.txt and
+// desktop-changelog.txt. Written ahead of time, so the release never depends
+// on the interactive prompt, which got skipped (no TTY) and published a
+// "• Version x.y.z" placeholder twice.
+function changelogFromFile() {
+  const file = resolve(ROOT, 'dist-updates', 'android-changelog.txt');
+  if (!existsSync(file)) return null;
+  const [first, ...rest] = readFileSync(file, 'utf-8').replace(/\r/g, '').split('\n');
+  const m = first.match(/^version:\s*(\S+)/i);
+  if (!m || m[1] !== newName) {
+    warn(`android-changelog.txt is for ${m ? m[1] : 'no version'}, not ${newName} — ignoring it`);
+    return null;
+  }
+  const body = rest.join('\n').trim();
+  return body ? toBullets(body) : null;
+}
+
+const fromFile = CHANGELOG_ARG ? null : changelogFromFile();
+
 if (CHANGELOG_ARG) {
   changelog = toBullets(CHANGELOG_ARG);
   info('using --changelog flag');
+} else if (fromFile) {
+  changelog = fromFile;
+  info('using dist-updates/android-changelog.txt');
 } else if (!process.stdin.isTTY) {
   changelog = `• Version ${newName}`;
   warn('no TTY available — using a placeholder changelog');

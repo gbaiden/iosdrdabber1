@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.3
+
+### New
+- Desktop apps for Windows, Mac and Linux. They use the computer's own Bluetooth instead of Chrome's, so there are no flags to set and no device picker every time, and auto connect works like on the phones.
+- The Windows and Mac apps update themselves. The Linux app (a flatpak) shows the update with a download link.
+- "Is this your rig?" With Social on, a rig that isn't on your profile is asked about after it connects instead of being added on its own. Yes adds it to your stats, No skips it until the app is closed, and "No, don't ask again" skips it for good on that device.
+
+### Changed
+- The bottom bar can be hidden in the phone and desktop apps too, not just on the website. On iPhone its tab sits above the home bar.
+- The support popup shows once, the first time the app opens, instead of after connecting.
+
+### Fixed
+- Auto connect in the apps could stay off after opening the app until it was toggled.
+- A friend's rig that connected while Social was on got added to your profile and stats.
+
 ## 1.3.2
 
 ### Fixed

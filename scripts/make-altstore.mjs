@@ -40,6 +40,21 @@ if (existsSync(iosNotes)) {
 const size = statSync(ipa).size;
 const today = new Date().toISOString().slice(0, 10);
 
+// Version history. AltStore lists every entry under "versions", newest first,
+// so the older ones are carried over from the committed source
+// (dist-updates/altstore.json) instead of being dropped on every release.
+// A rebuild of the same version replaces its old entry.
+let previousVersions = [];
+const committed = resolve(ROOT, "dist-updates", "altstore.json");
+if (existsSync(committed)) {
+  try {
+    const old = JSON.parse(readFileSync(committed, "utf-8"));
+    previousVersions = (old.apps?.[0]?.versions ?? []).filter((v) => v.version !== latest.versionName);
+  } catch {
+    console.log("::warning::dist-updates/altstore.json isn't valid JSON, so the version history starts over.");
+  }
+}
+
 const bluetooth = "This app uses Bluetooth to find and control your Switch 2 or Switch Go.";
 
 const source = {
@@ -81,6 +96,7 @@ const source = {
           size,
           minOSVersion: "15.0",
         },
+        ...previousVersions,
       ],
     },
   ],
@@ -90,3 +106,4 @@ const source = {
 writeFileSync(out, JSON.stringify(source, null, 2) + "\n");
 console.log(`altstore.json -> ${out}`);
 console.log(`  ${latest.versionName} (${latest.versionCode}), ${size} bytes, ${source.apps[0].versions[0].downloadURL}`);
+console.log(`  history: ${source.apps[0].versions.map((v) => v.version).join(", ")}`);

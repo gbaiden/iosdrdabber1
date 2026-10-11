@@ -1,0 +1,5 @@
+version: 1.3.3
+• Asks "is this your rig?" before adding a rig to your Social stats, so a friend's rig won't end up on your profile
+• You can hide the bottom bar in the app now
+• Fixed auto connect sometimes staying off after opening the app until you toggled it
+• The support popup shows once when you first open the app instead of after connecting
