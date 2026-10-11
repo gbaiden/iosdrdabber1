@@ -27,6 +27,15 @@
       },
       "versions": [
         {
+          "version": "1.3.3",
+          "buildVersion": "29",
+          "date": "2026-10-11",
+          "localizedDescription": "• Asks \"is this your rig?\" before adding a rig to your Social stats, so a friend's rig won't end up on your profile\n• You can hide the bottom bar now, and its tab sits above the home bar\n• Fixed auto connect sometimes staying off after opening the app until you toggled it\n• The support popup shows once when you first open the app instead of after connecting",
+          "downloadURL": "https://update.skrunk.org/ios/skrunkcontrollerv1.3.3.ipa",
+          "size": 4043040,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.3.2",
           "buildVersion": "28",
           "date": "2026-10-10",

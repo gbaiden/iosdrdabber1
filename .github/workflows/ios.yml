@@ -117,7 +117,27 @@ jobs:
           ls -lh *.ipa
 
       - name: AltStore source (altstore.json)
-        run: node scripts/make-altstore.mjs "$RUNNER_TEMP"/ipa/*.ipa "$RUNNER_TEMP/ipa/altstore.json"
+        run: |
+          # Start from what's actually published, so the version history keeps
+          # every release even if dist-updates/altstore.json wasn't committed.
+          if curl -fsSL --max-time 20 https://update.skrunk.org/altstore.json -o "$RUNNER_TEMP/live-altstore.json" \
+             && node -e "JSON.parse(require('fs').readFileSync(process.argv[1]))" "$RUNNER_TEMP/live-altstore.json"; then
+            node -e "
+              const fs=require('fs');
+              const live=JSON.parse(fs.readFileSync(process.argv[1]));
+              const mine=JSON.parse(fs.readFileSync('dist-updates/altstore.json'));
+              const seen=new Set(), all=[];
+              for (const v of [...(mine.apps[0].versions||[]), ...(live.apps?.[0]?.versions||[])])
+                if (!seen.has(v.version)) { seen.add(v.version); all.push(v); }
+              all.sort((a,b)=>Number(b.buildVersion)-Number(a.buildVersion));
+              mine.apps[0].versions=all;
+              fs.writeFileSync('dist-updates/altstore.json', JSON.stringify(mine,null,2));
+              console.log('history:', all.map(v=>v.version).join(', '));
+            " "$RUNNER_TEMP/live-altstore.json"
+          else
+            echo "::warning::Couldn't read the live altstore.json, using the committed history only"
+          fi
+          node scripts/make-altstore.mjs "$RUNNER_TEMP"/ipa/*.ipa "$RUNNER_TEMP/ipa/altstore.json"
 
       - uses: actions/upload-artifact@v4
         with:
