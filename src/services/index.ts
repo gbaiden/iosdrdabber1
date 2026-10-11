@@ -81,6 +81,9 @@ _servicePromise = getService();
 class BluetoothServiceProxy implements IBluetoothService {
   private service: IBluetoothService = webService;
   private pendingCallback: ((state: Partial<import("./bluetooth").DeviceState>) => void) | null = null;
+  // The app sets this on mount, often before the native service has loaded,
+  // so it has to be handed over again once it has.
+  private autoConnect: boolean | null = null;
 
   constructor() {
     _servicePromise!.then((s) => {
@@ -88,6 +91,9 @@ class BluetoothServiceProxy implements IBluetoothService {
       // Apply any pending callback to the real service
       if (this.pendingCallback) {
         this.service.setStateCallback(this.pendingCallback);
+      }
+      if (this.autoConnect !== null) {
+        this.service.setAutoConnectEnabled(this.autoConnect);
       }
     });
   }
@@ -103,7 +109,10 @@ class BluetoothServiceProxy implements IBluetoothService {
     await _servicePromise;
     return this.service.tryAutoConnect();
   }
-  setAutoConnectEnabled(enabled: boolean) { this.service.setAutoConnectEnabled(enabled); }
+  setAutoConnectEnabled(enabled: boolean) {
+    this.autoConnect = enabled;
+    this.service.setAutoConnectEnabled(enabled);
+  }
   startBackgroundScan() { this.service.startBackgroundScan(); }
   stopBackgroundScan() { this.service.stopBackgroundScan(); }
   async connect(deviceType: 'switch2' | 'switchgo') {
