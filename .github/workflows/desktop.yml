@@ -5,6 +5,7 @@ name: Desktop build
 #
 #   Windows: skrunkcontroller-v<ver>-windows-setup.exe  (per-user installer, no admin)
 #   macOS:   skrunkcontroller-v<ver>-macos.dmg          (Apple Silicon + Intel)
+#   Linux:   skrunkcontroller-v<ver>-linux.flatpak      (x86_64, see flatpak/)
 #
 # Both are unsigned: Windows shows a SmartScreen "unknown publisher" warning
 # (More info > Run anyway), macOS needs Open Anyway in System Settings >
@@ -33,6 +34,10 @@ jobs:
           - os: macos-15
             platform: macos
             args: "--target universal-apple-darwin"
+          # Only the .deb is built here; the flatpak job below packages it.
+          - os: ubuntu-24.04
+            platform: linux
+            args: "--bundles deb"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -53,6 +58,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+
+      - name: Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libdbus-1-dev pkg-config build-essential file
 
       - name: Install dependencies
         run: npm ci
@@ -91,6 +102,8 @@ jobs:
           V="${{ steps.ver.outputs.name }}"
           if [ "${{ matrix.platform }}" = windows ]; then
             cp src-tauri/target/release/bundle/nsis/*.exe "out/skrunkcontroller-v$V-windows-setup.exe"
+          elif [ "${{ matrix.platform }}" = linux ]; then
+            cp src-tauri/target/release/bundle/deb/*.deb out/app.deb
           else
             cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "out/skrunkcontroller-v$V-macos.dmg"
           fi
@@ -102,8 +115,46 @@ jobs:
           path: out/*
           retention-days: 30
 
-  publish:
+  flatpak:
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: flatpak
+      - name: Install flatpak-builder and the GNOME runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          RV=$(python3 -c "import yaml;print(yaml.safe_load(open('flatpak/com.skrunk.SwitchController.yml'))['runtime-version'])")
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//$RV org.gnome.Sdk//$RV
+      - name: Build flatpak
+        working-directory: flatpak
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --force-clean --repo=repo build com.skrunk.SwitchController.yml
+          V=$(node -p "require('../dist-updates/latest.json').versionName")
+          mkdir -p ../out
+          flatpak build-bundle repo "../out/skrunkcontroller-v$V-linux.flatpak" com.skrunk.SwitchController \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          ls -lh ../out
+      - name: Check every library the app needs is in the runtime
+        run: |
+          flatpak install --user -y --noninteractive out/*.flatpak
+          flatpak run --command=ldd com.skrunk.SwitchController /app/bin/skrunk-switch-controller | tee ldd.txt
+          if grep -q "not found" ldd.txt; then echo "::error::missing libraries in the runtime"; exit 1; fi
+          grep -q libwebkit2gtk-4.1 ldd.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: out/*.flatpak
+          retention-days: 30
+
+  publish:
+    needs: [build, flatpak]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -111,6 +162,8 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: Drop the intermediate .deb
+        run: rm -f out/app.deb
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,5 +175,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Desktop $V (build ${{ github.run_number }})" \
-            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway." \
+            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway. Linux: flatpak install --user <file>.flatpak" \
             --prerelease

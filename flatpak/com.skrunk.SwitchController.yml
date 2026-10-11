@@ -1,0 +1,44 @@
+# Flatpak for the Linux desktop app. Packages the .deb that the "Desktop build"
+# workflow makes with Tauri; it does not compile anything itself.
+#
+# The workflow drops that .deb next to this file as app.deb, then runs
+#   flatpak-builder --repo=repo build com.skrunk.SwitchController.yml
+id: com.skrunk.SwitchController
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: skrunk-switch-controller
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=ipc
+  # Social, update checks
+  - --share=network
+  # Bluetooth goes through BlueZ over the system D-Bus
+  - --system-talk-name=org.bluez
+  - --allow=bluetooth
+  # Low battery alerts
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: skrunk-switch-controller
+    buildsystem: simple
+    sources:
+      - type: file
+        path: app.deb
+      - type: file
+        path: com.skrunk.SwitchController.metainfo.xml
+    build-commands:
+      - mkdir deb && cd deb && ar -x ../app.deb && tar -xf data.tar.*
+      # Tauri names the binary, desktop file and icons after the product;
+      # flatpak wants them named after the app id.
+      - BIN=$(ls deb/usr/bin | head -n1) && install -Dm755 "deb/usr/bin/$BIN" /app/bin/skrunk-switch-controller
+      - DESKTOP=$(ls deb/usr/share/applications/*.desktop | head -n1) &&
+        sed -e 's|^Exec=.*|Exec=skrunk-switch-controller|' -e 's|^Icon=.*|Icon=com.skrunk.SwitchController|'
+        "$DESKTOP" > com.skrunk.SwitchController.desktop &&
+        install -Dm644 com.skrunk.SwitchController.desktop /app/share/applications/com.skrunk.SwitchController.desktop
+      - for d in deb/usr/share/icons/hicolor/*/apps; do
+          size=$(basename "$(dirname "$d")");
+          for f in "$d"/*.png; do install -Dm644 "$f" "/app/share/icons/hicolor/$size/apps/com.skrunk.SwitchController.png"; done;
+        done
+      - install -Dm644 com.skrunk.SwitchController.metainfo.xml /app/share/metainfo/com.skrunk.SwitchController.metainfo.xml
