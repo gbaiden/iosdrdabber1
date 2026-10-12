@@ -12,7 +12,7 @@
   {
     "id": "different",
     "q": "How is it different from the official Dr Dabber app?",
-    "a": "It runs on more places: there are apps for Android, iPhone, Windows, Mac and Linux, plus the website. The curve editor can lock a curve's shape while you move it up or down, stretch its timing, and won't let you make a curve the heater can't follow. You can share a single profile with a short code instead of all five. It reconnects on its own when your rig turns on. Advanced Stealth keeps the rig's lights off until it's heating. Social is there if you want friends and leaderboards, and there's no account, no tracking and no firmware updates."
+    "a": "It runs on more places: there are apps for Android, iPhone, Windows, Mac and Linux, plus the website. The curve editor can lock a curve's shape while you move it up or down, or stretch its timing. You can share a single profile with a short code instead of all five. It reconnects on its own when your rig turns on. Advanced Stealth keeps the rig's lights off until it's heating. Social is there if you want friends and leaderboards, and there's no account, no tracking and no firmware updates."
   },
   {
     "id": "free",

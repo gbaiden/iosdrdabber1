@@ -68,7 +68,7 @@ function softwareJsonld() {
     operatingSystem: "Android, iOS, Windows, macOS, Linux, Web",
     featureList: [
       "Apps for Android, iPhone, Windows, Mac and Linux, plus a web app",
-      "Custom heat curve editor with up to 6 points, shape lock and timing stretch, which rejects curves the heater can't follow",
+      "Custom heat curve editor with up to 6 points, shape lock and timing stretch",
       "Share or import a single profile with a short code",
       "Reconnects on its own when the rig turns on",
       "Advanced Stealth: the rig's lights stay off until it's heating",

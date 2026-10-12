@@ -18,7 +18,7 @@ Not to be confused with the Nintendo Switch 2. "Switch 2" and "Switch Go" here a
 The official app also controls the rig, including custom heat curves, and has a native Android app. What this one adds:
 
 - Apps on every platform: Android, iPhone, Windows, Mac and Linux, plus a web app. The desktop apps use the computer's own Bluetooth instead of the browser's, which connects more reliably.
-- A more capable curve editor: lock a curve's shape and move it up or down, stretch its timing, and it refuses curves the heater physically can't follow.
+- A more capable curve editor: lock a curve's shape and move it up or down, or stretch its timing.
 - Share or import a single profile with a short code, not just all 5 at once.
 - Reconnects on its own when the rig turns on.
 - Advanced Stealth: the rig's lights stay off while it's idle and only come on while it's heating.
