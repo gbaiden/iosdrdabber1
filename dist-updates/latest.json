@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "1.3.3",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.3.apk",
-  "changelog": "• Asks \"is this your rig?\" before adding a rig to your Social stats, so a friend's rig won't end up on your profile\n• You can hide the bottom bar in the app now\n• Fixed auto connect sometimes staying off after opening the app until you toggled it\n• The support popup shows once when you first open the app instead of after connecting"
+  "versionCode": 30,
+  "versionName": "1.3.4",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.4.apk",
+  "changelog": "• The \"is this your rig?\" popup now says \"Don't ask for this rig\", since it only skips that one rig\n• New homepage at switch.skrunk.org with downloads for every platform and a FAQ"
 }
