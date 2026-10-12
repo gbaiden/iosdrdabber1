@@ -1,0 +1,10 @@
+# switch.skrunk.org root: the homepage. The web app lives in /app/ with its
+# own .htaccess.
+Options -MultiViews
+DirectoryIndex index.html
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|json|txt|xml)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

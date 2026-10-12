@@ -1,0 +1,38 @@
+# Skrunk Switch Controller
+
+> A free, unofficial controller app for the Dr. Dabber Switch 2 and Switch Go, made by Skrunkle. It runs on Android, iPhone, Windows, Mac and Linux, and in the browser over Web Bluetooth at https://switch.skrunk.org/app/. It is not affiliated with Dr. Dabber. It was made by watching the rig's Bluetooth messages, with no software reverse engineering.
+
+## What it does
+
+- Controls the Switch 2 and Switch Go over Bluetooth: temperature, heat modes (Steady, Ascent, Descent, Valley, Hill, Custom), hold time, the 5 profiles, lights and stealth mode, cleaning assist, and device stats.
+- Custom heat curve editor with up to 6 points. You can lock the curve's shape to move it up or down, or stretch its timing, and it won't let you make a curve the heater can't follow.
+- Profile sharing: export or import any single profile with a share code, not just all 5 at once.
+- Optional Social tab: friends by friend code, leaderboards, viewing and copying friends' profiles, and named profiles. No email or sign up, just a recovery code. Nothing social loads or connects until the user turns it on. It asks before adding a newly connected rig to the user's stats.
+- No tracking, no analytics, no ads.
+- No firmware updates. This is deliberate, so nobody's rig can get bricked.
+
+## Where it works
+
+- Android: APK from the homepage, updates itself in the app.
+- iPhone: through AltStore or SideStore, source https://update.skrunk.org/altstore.json. A free Apple ID means a refresh every 7 days, which AltStore and SideStore handle.
+- Windows (installer, updates itself), Mac (Apple Silicon and Intel, updates itself) and Linux (Flatpak). The desktop apps use the computer's own Bluetooth, so no browser flags are needed.
+- Web: Chrome and Edge on a computer, Chrome on Android. On iPhone only the Bluefy browser works; Safari has no Web Bluetooth.
+
+## Common questions
+
+- Is it official? No, it's fan-made and free.
+- Why doesn't the website work on iPhone? Safari doesn't support Web Bluetooth. Use the iPhone app or the Bluefy browser.
+- Windows "protected your PC" warning: the app isn't signed with a paid certificate. Click More info, then Run anyway.
+- Mac "can't be opened": open it once, then System Settings > Privacy & Security > Open Anyway.
+- Linux: `flatpak install --user <file>.flatpak`, with Bluetooth turned on.
+- Can it break the rig? It never changes the firmware.
+- It won't find the rig: make sure it's on and not connected to another app (it talks to one app at a time), then toggle Bluetooth.
+
+## Links
+
+- [Homepage](https://switch.skrunk.org/): downloads for every platform and the full FAQ
+- [Web app](https://switch.skrunk.org/app/): the controller in the browser
+- [Changelog](https://switch.skrunk.org/changelog.html): every version and what changed
+- [Android version info](https://update.skrunk.org/latest.json): current version, APK link and changelog, as JSON
+- [Desktop version info](https://update.skrunk.org/desktop/latest.json): current Windows, Mac and Linux version and downloads, as JSON
+- [iPhone source](https://update.skrunk.org/altstore.json): AltStore / SideStore source with every iPhone version

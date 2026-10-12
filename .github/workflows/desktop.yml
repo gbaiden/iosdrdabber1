@@ -200,6 +200,7 @@ jobs:
             echo "::warning::No signed builds (TAURI_SIGNING_PRIVATE_KEY not set), so no desktop-latest.json"
           else
             for f in out/*-linux.flatpak; do [ -e "$f" ] && ARGS+=(--linux "$f"); done
+            for f in out/*-macos.dmg; do [ -e "$f" ] && ARGS+=(--dmg "$f"); done
             node scripts/make-desktop-update.mjs "${ARGS[@]}" --out out/desktop-latest.json
             cat out/desktop-latest.json
           fi
@@ -216,5 +217,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Desktop $V (build ${{ github.run_number }})" \
-            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway. Linux: flatpak install --user <file>.flatpak. In-app updates: upload the .exe, .app.tar.gz and .flatpak to update.skrunk.org/desktop/ first, then desktop-latest.json there as latest.json." \
+            --notes "Windows and macOS apps with native Bluetooth. Unsigned: on Windows click More info > Run anyway; on Mac open it once, then System Settings > Privacy & Security > Open Anyway. Linux: flatpak install --user <file>.flatpak. In-app updates: upload the .exe, .dmg, .app.tar.gz and .flatpak to update.skrunk.org/desktop/ first, then desktop-latest.json there as latest.json." \
             --prerelease

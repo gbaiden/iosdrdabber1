@@ -21,6 +21,7 @@
     "release:dry": "node scripts/release.mjs --dry-run",
     "release:web": "node scripts/release.mjs --skip-apk",
     "build:web": "tsc -b && vite build --config vite.config.web.ts",
+    "build:site": "node scripts/site.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "cap:sync": "cd capacitor && npm install && npx cap sync",

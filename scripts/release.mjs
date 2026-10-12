@@ -33,6 +33,7 @@ import { execSync } from 'child_process';
 import { resolve, join } from 'path';
 import { createInterface } from 'readline';
 import { findAndroidJdk, gradleEnv, MIN_JDK, MAX_JDK } from './find-jdk.mjs';
+import { assembleWeb } from './site.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -233,11 +234,11 @@ if (SKIP_WEB) {
 
   if (!DRY) {
     if (!existsSync(resolve(ROOT, 'dist'))) die('vite build finished but dist/ is missing.');
-    try { rmSync(webDir, { recursive: true, force: true }); } catch {}
-    mkdirSync(webDir, { recursive: true });
-    cpSync(resolve(ROOT, 'dist'), webDir, { recursive: true });
+    // Homepage at the root, the web app in app/ (scripts/site.mjs). Upload
+    // the folder's contents to the switch.skrunk.org web root as they are.
+    assembleWeb(resolve(ROOT, 'dist'), webDir);
     writeFileSync(STATE, JSON.stringify(state, null, 2));
-    ok(`web ${webVersion} → ${webDir}`);
+    ok(`web ${webVersion} → ${webDir} (homepage at /, app at /app/)`);
   }
 }
 

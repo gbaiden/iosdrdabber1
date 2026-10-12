@@ -17,16 +17,23 @@ description: Deploy Dr Dabber Switch 2 controller builds to servers — switch.s
 
 ## Web Deployment
 
-Copy contents of `testing/{version}/` to web root on `switch.skrunk.org`:
+`testing/{version}/` (or `release/{version}/`) is laid out exactly like the
+server, by `scripts/site.mjs`: the homepage at the root, the web app in `app/`.
+Upload its contents to the switch.skrunk.org web root as they are:
 
 ```
 switch.skrunk.org/
-  index.html
-  assets/
-  .htaccess
+  index.html          homepage (site/index.html + site/faq.json, rendered)
+  changelog.html      from CHANGELOG.md
+  llms.txt, robots.txt, sitemap.xml, .well-known/, fonts/, img/
+  pfp.webp, og-image.png
+  .htaccess           homepage (no SPA rewrite)
+  app/                the web app (vite build), with its own .htaccess
 ```
 
-The `.htaccess` is included in each `testing/{version}/` build output.
+Returning web users are forwarded from `/` to `/app/` (anything `switch2_`
+in localStorage); `/?home` always shows the homepage. Homepage source lives in
+`site/`; `npm run build:site` builds both into `dist-site/` for a local look.
 
 ## APK Deployment
 

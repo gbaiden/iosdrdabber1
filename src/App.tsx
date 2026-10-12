@@ -1348,6 +1348,13 @@ export default function App() {
             </div>
             <span className="drawer-name-hint">Up to 29 characters.</span>
           </div>
+          {/* Web only: the homepage (downloads, FAQ). "?home" keeps it from
+              forwarding regulars straight back here. */}
+          {!isNativeApp && (
+            <div className="drawer-row">
+              <a className="drawer-home-link" href="/?home">Apps for your phone and computer, and FAQ</a>
+            </div>
+          )}
         </div>
       )}
 

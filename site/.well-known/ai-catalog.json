@@ -13,11 +13,18 @@
       "description": "What the app is, what it can do, which browsers and phones it works on, and where to get it."
     },
     {
+      "identifier": "urn:ai:switch.skrunk.org:page:home",
+      "displayName": "Homepage: downloads and FAQ",
+      "type": "text/html",
+      "url": "https://switch.skrunk.org/",
+      "description": "Downloads for Android, iPhone, Windows, Mac and Linux, and answers to common questions."
+    },
+    {
       "identifier": "urn:ai:switch.skrunk.org:app:web",
       "displayName": "Skrunk's Switch Controller web app",
       "type": "text/html",
-      "url": "https://switch.skrunk.org/",
-      "description": "Free, tracking free Web Bluetooth controller for the Dr. Dabber Switch 2 and Switch Go. Needs a browser with Web Bluetooth."
+      "url": "https://switch.skrunk.org/app/",
+      "description": "The controller in the browser, over Web Bluetooth. Chrome or Edge on a computer or Android; Bluefy on iPhone."
     },
     {
       "identifier": "urn:ai:switch.skrunk.org:app:android",
@@ -25,6 +32,13 @@
       "type": "text/html",
       "url": "https://apk.skrunk.org/",
       "description": "Download page for the Android version of the controller."
+    },
+    {
+      "identifier": "urn:ai:switch.skrunk.org:page:changelog",
+      "displayName": "Changelog",
+      "type": "text/html",
+      "url": "https://switch.skrunk.org/changelog.html",
+      "description": "Every version and what changed in it."
     }
   ]
 }

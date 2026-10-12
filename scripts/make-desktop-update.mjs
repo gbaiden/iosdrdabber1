@@ -1,7 +1,7 @@
 // Writes the update feed the desktop apps check (Tauri updater format).
 //
 //   node scripts/make-desktop-update.mjs [--windows <setup.exe> <setup.exe.sig>]
-//     [--macos <app.tar.gz> <app.tar.gz.sig>] [--linux <app.flatpak>] [--out <file>]
+//     [--macos <app.tar.gz> <app.tar.gz.sig>] [--dmg <app.dmg>] [--linux <app.flatpak>] [--out <file>]
 //
 // Windows and Mac update themselves from their entries under "platforms"
 // (signed; the app checks the signature against the key in tauri.conf.json).
@@ -27,7 +27,7 @@ const opts = {};
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "--windows" || a === "--macos") opts[a.slice(2)] = [args[++i], args[++i]];
-  else if (a === "--linux" || a === "--out") opts[a.slice(2)] = args[++i];
+  else if (a === "--linux" || a === "--out" || a === "--dmg") opts[a.slice(2)] = args[++i];
   else {
     console.error(`unknown argument ${a}`);
     process.exit(1);
@@ -80,6 +80,12 @@ const feed = {
   platforms,
 };
 if (opts.linux) feed.linux = { url: `${BASE}/${basename(opts.linux)}` };
+// First-time downloads for the homepage (switch.skrunk.org), which reads this
+// feed. The updater ignores this; the Mac updater uses the .app.tar.gz above.
+feed.downloads = {};
+if (opts.windows) feed.downloads.windows = `${BASE}/${basename(opts.windows[0])}`;
+if (opts.dmg) feed.downloads.macos = `${BASE}/${basename(opts.dmg)}`;
+if (opts.linux) feed.downloads.linux = `${BASE}/${basename(opts.linux)}`;
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(feed, null, 2) + "\n");

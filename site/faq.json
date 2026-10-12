@@ -1,0 +1,72 @@
+[
+  {
+    "id": "official",
+    "q": "Is this the official Dr Dabber app?",
+    "a": "No. It's a free, fan-made controller by Skrunkle and isn't affiliated with Dr Dabber. It was built by watching the Bluetooth messages the rig sends and receives, and it talks to the rig the same way the official app does."
+  },
+  {
+    "id": "rigs",
+    "q": "Which rigs does it work with?",
+    "a": "The Dr Dabber Switch 2 and the Switch Go."
+  },
+  {
+    "id": "free",
+    "q": "Is it free?",
+    "a": "Yes. No ads, no account, nothing to buy. If you want to say thanks, you can <a href=\"https://buymeacoffee.com/skrunkle\">buy Skrunkle a dab</a>."
+  },
+  {
+    "id": "which",
+    "q": "Should I use an app or the website?",
+    "a": "The apps connect more reliably and can reconnect on their own when your rig turns on. The website needs nothing installed, but it only works in Chrome or Edge on a computer or Android phone."
+  },
+  {
+    "id": "iphone",
+    "q": "How do I install it on an iPhone?",
+    "a": "Through AltStore or SideStore, which install apps outside the App Store using your Apple ID. Once one of them is set up on your phone, add this source and install from there: <a href=\"altstore://source?url=https://update.skrunk.org/altstore.json\">Add to AltStore</a> or <a href=\"sidestore://source?url=https://update.skrunk.org/altstore.json\">Add to SideStore</a>. With a free Apple ID the app has to be refreshed every 7 days, which AltStore and SideStore do for you."
+  },
+  {
+    "id": "safari",
+    "q": "Why doesn't the website work on my iPhone?",
+    "a": "Safari doesn't let websites use Bluetooth, and neither does any other iPhone browser except Bluefy. Install the iPhone app, or open the website in Bluefy."
+  },
+  {
+    "id": "windows",
+    "q": "Windows says it protected my PC. Is it safe?",
+    "a": "That warning shows up for any app that isn't signed with a paid certificate. Click More info, then Run anyway. The app installs just for you and doesn't need admin rights."
+  },
+  {
+    "id": "mac",
+    "q": "My Mac says the app can't be opened. What do I do?",
+    "a": "Try to open it once, then go to System Settings, Privacy &amp; Security, and click Open Anyway. Allow Bluetooth when it asks. You only have to do this once."
+  },
+  {
+    "id": "linux",
+    "q": "How do I install it on Linux?",
+    "a": "Download the .flatpak and run <code>flatpak install --user</code> with the file name. The first install also downloads the GNOME runtime from Flathub. Bluetooth has to be turned on in your system settings."
+  },
+  {
+    "id": "safe",
+    "q": "Can it break my rig?",
+    "a": "It sends the same kinds of commands the official app does, and it never updates or changes your rig's firmware. That's on purpose, so nobody's rig can get bricked."
+  },
+  {
+    "id": "privacy",
+    "q": "Does it track me?",
+    "a": "No. There are no analytics and no ads. Social is off until you turn it on, and even then there's no email or sign up, just a recovery code."
+  },
+  {
+    "id": "social",
+    "q": "What is Social?",
+    "a": "An optional tab with friends, leaderboards and your friends' profiles, which you can copy onto your own rig. It asks before adding a rig to your stats, so a friend's rig won't end up on your profile."
+  },
+  {
+    "id": "updates",
+    "q": "How do I get updates?",
+    "a": "The Android, Windows and Mac apps tell you when there's an update and install it for you. On iPhone, AltStore or SideStore show the update. The Linux app tells you when a new version is out, and the website is always up to date."
+  },
+  {
+    "id": "connect",
+    "q": "It won't find my rig. What can I try?",
+    "a": "Make sure the rig is on and isn't connected to another phone or the official app, since it only talks to one app at a time. Then turn Bluetooth off and on again, and try connecting from the app once more."
+  }
+]

@@ -1,0 +1,177 @@
+// Assembles the switch.skrunk.org web root:
+//
+//   <out>/              the homepage (site/), with the FAQ and changelog filled in
+//   <out>/app/          the web app (the vite build in dist/)
+//
+//   node scripts/site.mjs [outDir]     defaults to dist-site/; builds dist/ first
+//
+// release.mjs and build.mjs call assembleWeb() after their vite build, so a
+// web release folder (testing/<v>/ or release/<v>/) is laid out exactly like
+// the server: upload its contents to the web root.
+//
+// The native apps (APK, iPhone, desktop) are unaffected: they package dist/
+// on its own, at their root.
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { execSync } from "child_process";
+import { join, resolve } from "path";
+import { pathToFileURL } from "url";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const SITE = join(ROOT, "site");
+const ORIGIN = "https://switch.skrunk.org";
+
+// Files in site/ that are templates or sources, not served as they are.
+const NOT_COPIED = new Set(["index.html", "faq.json"]);
+// Shared with the app's public/ folder; the homepage needs them at the root too.
+const FROM_PUBLIC = ["pfp.webp", "og-image.png"];
+
+const escapeHtml = (s) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Answer HTML -> plain text, for the structured data search engines and AIs read. */
+const toText = (html) =>
+  html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+
+function faqParts() {
+  const faq = JSON.parse(readFileSync(join(SITE, "faq.json"), "utf-8"));
+  const html = faq
+    .map((f) => `        <details id="faq-${f.id}"><summary>${escapeHtml(f.q)}</summary><p class="a">${f.a}</p></details>`)
+    .join("\n");
+  const jsonld = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faq.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: toText(f.a) },
+    })),
+  };
+  return { html, jsonld, faq };
+}
+
+function softwareJsonld() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Skrunk Switch Controller",
+    description:
+      "Free, unofficial Bluetooth controller for the Dr Dabber Switch 2 and Switch Go: custom heat curves, five profiles, lights, stats and optional Social.",
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Android, iOS, Windows, macOS, Linux, Web",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    url: `${ORIGIN}/`,
+    author: { "@type": "Person", name: "Skrunkle" },
+  };
+}
+
+/** A small Markdown subset (#, ##, ###, -, nested -, paragraphs, **bold**, `code`) -> HTML. */
+function markdown(md) {
+  const inline = (s) =>
+    escapeHtml(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const out = [];
+  let depth = 0;
+  const closeLists = (to) => { while (depth > to) { out.push("</li></ul>"); depth--; } };
+  let para = [];
+  const flush = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; } };
+  for (const raw of md.replace(/\r/g, "").split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    const h = line.match(/^(#{1,3})\s+(.*)$/);
+    const li = line.match(/^(\s*)[-*]\s+(.*)$/);
+    if (h) {
+      flush(); closeLists(0);
+      const level = h[1].length;
+      const id = level === 2 ? ` id="v${h[2].replace(/[^0-9.]/g, "")}"` : "";
+      out.push(`<h${level}${id}>${inline(h[2])}</h${level}>`);
+    } else if (li) {
+      flush();
+      const want = Math.floor(li[1].length / 2) + 1;
+      if (want > depth) { while (depth < want) { out.push("<ul><li>"); depth++; } }
+      else { closeLists(want); out.push("</li><li>"); }
+      out.push(inline(li[2]));
+    } else if (!line.trim()) {
+      flush(); closeLists(0);
+    } else if (depth > 0 && /^\s+/.test(raw)) {
+      out.push(" " + inline(line.trim()));
+    } else {
+      closeLists(0); para.push(line.trim());
+    }
+  }
+  flush(); closeLists(0);
+  return out.join("\n");
+}
+
+function changelogPage(indexHtml) {
+  const md = readFileSync(join(ROOT, "CHANGELOG.md"), "utf-8").replace(/^# Changelog\s*/, "");
+  // Same head and styles as the homepage, so it looks like part of the site.
+  const head = indexHtml.slice(0, indexHtml.indexOf("<script>"));
+  const style = indexHtml.match(/<style>[\s\S]*?<\/style>/)[0];
+  return `${head
+    .replace(/<title>.*<\/title>/, "<title>Changelog: Skrunk Switch Controller</title>")
+    .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${ORIGIN}/changelog.html">`)
+    .replace(/<meta name="description"[^>]*>/, '<meta name="description" content="Every version of the Skrunk Switch Controller and what changed in it.">')}
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+${style}
+<style>
+.log{max-width:760px;margin:30px 0 100px}
+.log h1{font-size:44px;margin:0 0 30px}
+.log h2{font-size:28px;letter-spacing:-.02em;margin:56px 0 6px;padding-top:24px;border-top:1px solid var(--line)}
+.log h3{font-size:15px;color:var(--lav);font-weight:600;margin:22px 0 6px}
+.log p,.log li{color:var(--body);font-size:16px;line-height:1.6}
+.log ul{padding-left:20px;margin:6px 0}
+@media (max-width:720px){.log h1{font-size:34px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/?home"><img src="/pfp.webp" alt="" width="28" height="28">Skrunk Switch Controller</a>
+    <nav aria-label="Main"><a href="/?home#download">Download</a><a href="/?home#faq">FAQ</a><a href="/app/">Open web app</a></nav>
+  </header>
+  <main class="log">
+    <h1>Changelog</h1>
+${markdown(md)}
+  </main>
+</div>
+</body>
+</html>
+`;
+}
+
+function copyDir(from, to, skip = new Set()) {
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    if (skip.has(name)) continue;
+    cpSync(join(from, name), join(to, name), { recursive: true });
+  }
+}
+
+/** Lays out the web root in outDir from site/ and an app build in distDir. */
+export function assembleWeb(distDir, outDir) {
+  if (!existsSync(join(distDir, "index.html"))) throw new Error(`${distDir} has no app build in it`);
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+
+  copyDir(SITE, outDir, NOT_COPIED);
+  for (const f of FROM_PUBLIC) cpSync(join(ROOT, "public", f), join(outDir, f));
+
+  const { html, jsonld } = faqParts();
+  const index = readFileSync(join(SITE, "index.html"), "utf-8")
+    .replace("{{FAQ_HTML}}", html)
+    .replace("{{FAQ_JSONLD}}", JSON.stringify(jsonld, null, 2))
+    .replace("{{SOFTWARE_JSONLD}}", JSON.stringify(softwareJsonld(), null, 2));
+  if (index.includes("{{")) throw new Error("site/index.html has a placeholder left over");
+  writeFileSync(join(outDir, "index.html"), index);
+  writeFileSync(join(outDir, "changelog.html"), changelogPage(index));
+
+  copyDir(distDir, join(outDir, "app"));
+  return outDir;
+}
+
+// CLI: build the app and assemble dist-site/ (or the folder given).
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const out = resolve(process.argv[2] || join(ROOT, "dist-site"));
+  if (!process.argv.includes("--no-build")) execSync("npx tsc -b && npx vite build", { stdio: "inherit", cwd: ROOT });
+  assembleWeb(join(ROOT, "dist"), out);
+  console.log(`web root -> ${out}  (homepage at /, app at /app/)`);
+}

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync } from 'fs';
 import { execSync } from 'child_process';
 import { join, resolve } from 'path';
+import { assembleWeb } from './site.mjs';
 
 const statePath = resolve('scripts', 'build-state.json');
 const isRelease = process.argv.includes('--release');
@@ -32,6 +33,6 @@ if (rmSync.length === 3) rmSync(targetDir, { recursive: true, force: true });
 else {
   try { rmSync(targetDir, { recursive: true, force: true }); } catch {}
 }
-mkdirSync(targetDir, { recursive: true });
-cpSync('dist', targetDir, { recursive: true });
+// Homepage at the root, the web app in app/ (scripts/site.mjs).
+assembleWeb(resolve('dist'), targetDir);
 console.log(`Done — version ${version} saved to ${targetDir}`);
