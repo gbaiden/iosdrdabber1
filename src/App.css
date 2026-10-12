@@ -2832,10 +2832,17 @@ html.hw .fire-btn, html.hw .fire-btn-heating { position: relative; z-index: 1; }
    main.tsx only inside the iOS app. */
 html.ios #root { padding-top: env(safe-area-inset-top, 0px); }
 html.ios .social-view { padding-top: env(safe-area-inset-top, 0px); }
-html.ios .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
-/* Tucked away, the bar stops short by the home indicator's height, so the
-   handle sits above the indicator instead of under it. */
-html.ios .bottom-nav.hidden { transform: translateY(calc(100% - env(safe-area-inset-bottom, 0px))); }
+html.ios { --sab: env(safe-area-inset-bottom, 0px); }
+html.ios .bottom-nav { padding-bottom: calc(8px + var(--sab)); }
+/* Centred on the links, not on the bar plus the home indicator's padding. */
+html.ios .bottom-nav:not(.hidden) .bottom-nav-toggle { top: calc(50% - var(--sab) / 2); }
+/* Tucked away, the whole bar still slides off screen (stopping it short left
+   a strip of it showing); only the handle is lifted above the home indicator,
+   as a small floating tab. */
+html.ios .bottom-nav.hidden .bottom-nav-toggle {
+  bottom: calc(100% + var(--sab));
+  border-radius: 10px; border-bottom: 1px solid var(--line);
+}
 html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 
 /* ===== Session ring around FIRE (components/FireRing.tsx) =====

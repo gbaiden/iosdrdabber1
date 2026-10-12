@@ -1670,7 +1670,7 @@ export default function App() {
                 No
               </button>
               <button className="disclaimer-btn clean-dismiss-btn" disabled={rigClaiming} onClick={() => answerRigPrompt('never')}>
-                No, don't ask again
+                Don't ask for this rig
               </button>
             </div>
           </div>
