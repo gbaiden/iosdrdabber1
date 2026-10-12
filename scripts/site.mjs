@@ -70,7 +70,7 @@ function softwareJsonld() {
       "Apps for Android, iPhone, Windows, Mac and Linux, plus a web app",
       "Custom heat curve editor with up to 6 points, shape lock and timing stretch",
       "Share or import a single profile with a short code",
-      "Reconnects on its own when the rig turns on",
+      "Connects faster, and reconnects on its own when the rig turns on",
       "Advanced Stealth: the rig's lights stay off until it's heating",
       "Optional Social tab with friends, leaderboards and copying friends' profiles",
       "No account, no tracking, no ads",
