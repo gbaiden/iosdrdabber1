@@ -47,7 +47,7 @@ The official app also controls the rig, including custom heat curves, and has a 
 
 - [Homepage](https://switch.skrunk.org/): downloads for every platform and the full FAQ
 - [Web app](https://switch.skrunk.org/app/): the controller in the browser
-- [Changelog](https://switch.skrunk.org/changelog.html): every version and what changed
+- [Changelog](https://switch.skrunk.org/changelog): every version and what changed
 - [Android version info](https://update.skrunk.org/latest.json): current version, APK link and changelog, as JSON
 - [Desktop version info](https://update.skrunk.org/desktop/latest.json): current Windows, Mac and Linux version and downloads, as JSON
 - [iPhone source](https://update.skrunk.org/altstore.json): AltStore / SideStore / FlareStore source with every iPhone version

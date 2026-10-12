@@ -37,7 +37,7 @@
       "identifier": "urn:ai:switch.skrunk.org:page:changelog",
       "displayName": "Changelog",
       "type": "text/html",
-      "url": "https://switch.skrunk.org/changelog.html",
+      "url": "https://switch.skrunk.org/changelog",
       "description": "Every version and what changed in it."
     }
   ]

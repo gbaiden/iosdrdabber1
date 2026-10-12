@@ -127,7 +127,7 @@ function changelogPage(indexHtml) {
   const style = indexHtml.match(/<style>[\s\S]*?<\/style>/)[0];
   return `${head
     .replace(/<title>.*<\/title>/, "<title>Changelog: Skrunk's Dr Dabber Switch Controller</title>")
-    .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${ORIGIN}/changelog.html">`)
+    .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${ORIGIN}/changelog">`)
     .replace(/<meta name="description"[^>]*>/, '<meta name="description" content="Every version of Skrunk\'s Dr Dabber Switch Controller, the free app for the Dr Dabber Switch 2 and Switch Go, and what changed in it.">')}
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 ${style}

@@ -11,7 +11,7 @@
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://switch.skrunk.org/changelog.html</loc>
+    <loc>https://switch.skrunk.org/changelog</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
