@@ -20,7 +20,7 @@ The official app also controls the rig, including custom heat curves, and has a 
 - Apps on every platform: Android, iPhone, Windows, Mac and Linux, plus a web app. The desktop apps use the computer's own Bluetooth instead of the browser's, which connects more reliably.
 - A more capable curve editor: lock a curve's shape and move it up or down, or stretch its timing.
 - Share or import a single profile with a short code, not just all 5 at once.
-- Connects to the rig faster, and reconnects on its own when the rig turns on.
+- Connects to the rig faster, and reconnects on its own when the rig turns on. Over 20+ test connects on the same rig and computer (web app vs web app), it had everything loaded in about 5.9 seconds versus 7.3 seconds for the official web app, about 1.4 seconds faster on average.
 - Advanced Stealth: the rig's lights stay off while it's idle and only come on while it's heating.
 - Optional Social: friends, leaderboards and copying friends' profiles.
 - No account needed, no tracking, and it never touches the rig's firmware.

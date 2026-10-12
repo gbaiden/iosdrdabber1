@@ -127,6 +127,27 @@ footer a:first-child{margin-left:0}
 .dl-groups .plats{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
 @media (max-width:1000px){.dl-groups{grid-template-columns:2fr 3fr}.dl-groups .plats:last-child{grid-column:span 2}}
 @media (max-width:720px){.dl-groups{grid-template-columns:1fr;gap:10px}.dl-groups .plats:last-child{grid-column:auto}.dl-groups .plats-3{grid-auto-flow:row;grid-template-columns:1fr 1fr}.dl-groups .plats-3 .plat:last-child{grid-column:span 2}}
+/* connection speed */
+.speed{margin:120px 0 0;background:#12151d;border:1px solid var(--line);border-radius:20px;padding:30px 32px 26px}
+.speed h2{font-size:28px;letter-spacing:-.02em;margin:0 0 6px;font-weight:650}
+.speed h2 em{font-style:normal;color:var(--lav)}
+.speed .sub{margin:0 0 26px;color:var(--soft);font-size:15px}
+.race{display:grid;grid-template-columns:150px 1fr 70px;align-items:center;gap:10px 16px}
+.race .lbl{font-size:15px;color:var(--body)}
+.race .track{height:14px;border-radius:99px;background:var(--raised);overflow:hidden}
+.race .fill{height:100%;border-radius:99px;background:#4b5162}
+.race .us .fill,.race .fill.us{background:linear-gradient(90deg,#7c3aed,var(--lav))}
+.race .t{font-variant-numeric:tabular-nums;text-align:right;font-size:15px;color:var(--soft);white-space:nowrap}
+.race .t.us{color:var(--lav);font-weight:600}
+.speed .note{margin:20px 0 0;color:#6f7689;font-size:13px}
+.speed + .faq{margin-top:100px}
+@media (max-width:720px){
+  .speed{margin-top:70px;padding:24px 20px 20px}
+  .speed h2{font-size:24px}
+  .race{grid-template-columns:auto 1fr auto;gap:12px 12px}
+  .race .lbl,.race .t{font-size:14px}
+  .speed + .faq{margin-top:70px}
+}
 </style>
 <script type="application/ld+json">
 {{SOFTWARE_JSONLD}}
@@ -179,6 +200,16 @@ footer a:first-child{margin-left:0}
         <a class="plat" data-plat="web" href="/app/"><b>Web</b><span>Chrome, Edge, or Bluefy on iPhone</span><span class="v"></span></a>
         </div>
       </div>
+    </section>
+
+    <section class="speed" id="speed" aria-labelledby="speed-title">
+      <h2 id="speed-title">Connects <em>1.4s faster</em></h2>
+      <p class="sub">Time from tapping Connect until everything on the rig has loaded.</p>
+      <div class="race" role="img" aria-label="Skrunk's app: 5.9 seconds. Official web app: 7.3 seconds.">
+        <span class="lbl">Skrunk's app</span><div class="track"><div class="fill us" style="width:80.8%"></div></div><span class="t us">5.9s ✓</span>
+        <span class="lbl">Official web app</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="t">7.3s</span>
+      </div>
+      <p class="note">Tested over 20+ connects on the same rig and computer, web app vs web app.</p>
     </section>
 
     <section class="faq" id="faq" aria-labelledby="faq-title">
@@ -272,6 +303,36 @@ footer a:first-child{margin-left:0}
       note.textContent = "Version " + d.version + ". Also on Android and iPhone, or right in Chrome and Edge.";
     }
   }).catch(function () {});
+  // Connection speed race: both bars grow at the same pace, like a stopwatch,
+  // once the chart first scrolls into view. Without JS (or with reduced motion)
+  // the finished chart is already in the HTML.
+  (function () {
+    var race = document.querySelector(".race");
+    if (!race || !("IntersectionObserver" in window)) return;
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var fills = race.querySelectorAll(".fill"), times = race.querySelectorAll(".t");
+    var T = [5.9, 7.3], MAX = 7.3, PLAY = 2.6; // seconds shown, seconds the animation takes
+    function draw(s) {
+      for (var i = 0; i < 2; i++) {
+        var v = Math.min(s, T[i]);
+        fills[i].style.width = (v / MAX * 100) + "%";
+        times[i].textContent = v.toFixed(1) + "s" + (i === 0 && s >= T[0] ? " \u2713" : "");
+      }
+    }
+    draw(0);
+    var io = new IntersectionObserver(function (es) {
+      if (!es[0].isIntersecting) return;
+      io.disconnect();
+      var t0 = null;
+      requestAnimationFrame(function f(ts) {
+        if (t0 === null) t0 = ts;
+        var s = (ts - t0) / 1000 * (MAX / PLAY);
+        draw(s);
+        if (s < MAX) requestAnimationFrame(f); else draw(MAX);
+      });
+    }, { threshold: 0.6 });
+    io.observe(race);
+  })();
 })();
 </script>
 </body>
