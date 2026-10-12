@@ -1,13 +1,13 @@
 {
   "specVersion": "1.0",
   "host": {
-    "displayName": "Skrunk's Switch Controller",
+    "displayName": "Skrunk's Dr Dabber Switch Controller",
     "identifier": "switch.skrunk.org"
   },
   "entries": [
     {
       "identifier": "urn:ai:switch.skrunk.org:knowledge:llms-txt",
-      "displayName": "Skrunk's Switch Controller overview (llms.txt)",
+      "displayName": "Skrunk's Dr Dabber Switch Controller overview (llms.txt)",
       "type": "text/plain",
       "url": "https://switch.skrunk.org/llms.txt",
       "description": "What the app is, what it can do, which browsers and phones it works on, and where to get it."
@@ -21,7 +21,7 @@
     },
     {
       "identifier": "urn:ai:switch.skrunk.org:app:web",
-      "displayName": "Skrunk's Switch Controller web app",
+      "displayName": "Skrunk's Dr Dabber Switch Controller web app",
       "type": "text/html",
       "url": "https://switch.skrunk.org/app/",
       "description": "The controller in the browser, over Web Bluetooth. Chrome or Edge on a computer or Android; Bluefy on iPhone."

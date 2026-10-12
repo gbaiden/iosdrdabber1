@@ -51,14 +51,33 @@ function faqParts() {
 }
 
 function softwareJsonld() {
+  const rig = (name) => ({ "@type": "Product", name, brand: { "@type": "Brand", name: "Dr. Dabber" }, category: "Electronic dab rig (e-rig)" });
   return {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    name: "Skrunk Switch Controller",
+    name: "Skrunk's Dr Dabber Switch Controller",
+    alternateName: [
+      "Skrunk Switch Controller",
+      "Dr Dabber Switch 2 app",
+      "Dr Dabber Switch Go app",
+      "Switch 2 e-rig controller",
+    ],
     description:
-      "Free, unofficial Bluetooth controller for the Dr Dabber Switch 2 and Switch Go: custom heat curves, five profiles, lights, stats and optional Social.",
+      "Free, unofficial Bluetooth controller app for the Dr Dabber Switch 2 and Dr Dabber Switch Go e-rigs (not the Nintendo Switch 2). Custom heat curves, five profiles, lights, Advanced Stealth, stats and optional Social, on Android, iPhone, Windows, Mac, Linux and the web.",
     applicationCategory: "UtilitiesApplication",
     operatingSystem: "Android, iOS, Windows, macOS, Linux, Web",
+    featureList: [
+      "Apps for Android, iPhone, Windows, Mac and Linux, plus a web app",
+      "Custom heat curve editor with up to 6 points, shape lock and timing stretch, which rejects curves the heater can't follow",
+      "Share or import a single profile with a short code",
+      "Reconnects on its own when the rig turns on",
+      "Advanced Stealth: the rig's lights stay off until it's heating",
+      "Optional Social tab with friends, leaderboards and copying friends' profiles",
+      "No account, no tracking, no ads",
+      "Never updates or changes the rig's firmware",
+    ],
+    about: [rig("Dr. Dabber Switch 2"), rig("Dr. Dabber Switch Go")],
+    isAccessibleForFree: true,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     url: `${ORIGIN}/`,
     author: { "@type": "Person", name: "Skrunkle" },
@@ -107,9 +126,9 @@ function changelogPage(indexHtml) {
   const head = indexHtml.slice(0, indexHtml.indexOf('<link rel="preload"'));
   const style = indexHtml.match(/<style>[\s\S]*?<\/style>/)[0];
   return `${head
-    .replace(/<title>.*<\/title>/, "<title>Changelog: Skrunk Switch Controller</title>")
+    .replace(/<title>.*<\/title>/, "<title>Changelog: Skrunk's Dr Dabber Switch Controller</title>")
     .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${ORIGIN}/changelog.html">`)
-    .replace(/<meta name="description"[^>]*>/, '<meta name="description" content="Every version of the Skrunk Switch Controller and what changed in it.">')}
+    .replace(/<meta name="description"[^>]*>/, '<meta name="description" content="Every version of Skrunk\'s Dr Dabber Switch Controller, the free app for the Dr Dabber Switch 2 and Switch Go, and what changed in it.">')}
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 ${style}
 <style>
