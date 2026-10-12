@@ -162,7 +162,7 @@ footer a:first-child{margin-left:0}
     <section class="downloads" id="download" aria-label="Downloads">
       <div class="plats">
         <a class="plat" data-plat="android" href="{{APK_URL}}"><b>Android</b><span>APK, updates in the app</span><span class="v">Version {{VERSION}}</span></a>
-        <a class="plat" data-plat="ios" href="#faq-iphone"><b>iPhone</b><span>AltStore or SideStore</span><span class="v">Version {{VERSION}}</span></a>
+        <a class="plat" data-plat="ios" href="#faq-iphone"><b>iPhone</b><span>AltStore, SideStore or FlareStore</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="windows" href="{{WIN_URL}}"><b>Windows</b><span>Installer, updates itself</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="mac" href="{{MAC_URL}}"><b>Mac</b><span>Apple Silicon and Intel</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="linux" href="{{LINUX_URL}}"><b>Linux</b><span>Flatpak</span><span class="v">Version {{VERSION}}</span></a>
@@ -216,7 +216,7 @@ footer a:first-child{margin-left:0}
   if (cards[plat] && plat !== "web") primary.href = cards[plat].getAttribute("href");
   if (plat === "ios") {
     primary.href = "#faq-iphone";
-    note.textContent = "Installs through AltStore or SideStore. The website works in the Bluefy browser.";
+    note.textContent = "Installs through AltStore, SideStore or FlareStore. The website works in the Bluefy browser.";
   }
 
   // An iPhone link to the FAQ opens that answer instead of just scrolling to it.
@@ -247,6 +247,7 @@ footer a:first-child{margin-left:0}
   json(UPD + "/altstore.json").then(function (d) {
     var v = d.apps && d.apps[0] && d.apps[0].versions && d.apps[0].versions[0];
     if (v) setCard("ios", null, v.version);
+    if (v && v.downloadURL) document.querySelectorAll(".ipa-link").forEach(function (a) { a.href = v.downloadURL; });
   }).catch(function () {});
 
   json(UPD + "/desktop/latest.json").then(function (d) {

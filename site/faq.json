@@ -22,7 +22,7 @@
   {
     "id": "iphone",
     "q": "How do I install it on an iPhone?",
-    "a": "Through AltStore or SideStore, which install apps outside the App Store using your Apple ID. Once one of them is set up on your phone, add this source and install from there: <a href=\"altstore://source?url=https://update.skrunk.org/altstore.json\">Add to AltStore</a> or <a href=\"sidestore://source?url=https://update.skrunk.org/altstore.json\">Add to SideStore</a>. With a free Apple ID the app has to be refreshed every 7 days, which AltStore and SideStore do for you."
+    "a": "Use whichever installer you like. AltStore and SideStore are free and use your Apple ID: add this source and install from there: <a href=\"altstore://source?url=https://update.skrunk.org/altstore.json\">Add to AltStore</a> or <a href=\"sidestore://source?url=https://update.skrunk.org/altstore.json\">Add to SideStore</a>. With a free Apple ID the app has to be refreshed every 7 days, which they do for you. FlareStore and other certificate signers like Feather and ESign work too, with no 7 day refresh: add <code>https://update.skrunk.org/altstore.json</code> as a repo so you see updates, or <a class=\"ipa-link\" href=\"{{IPA_URL}}\">download the IPA</a> and import it."
   },
   {
     "id": "safari",
@@ -62,7 +62,7 @@
   {
     "id": "updates",
     "q": "How do I get updates?",
-    "a": "The Android, Windows and Mac apps tell you when there's an update and install it for you. On iPhone, AltStore or SideStore show the update. The Linux app tells you when a new version is out, and the website is always up to date."
+    "a": "The Android, Windows and Mac apps tell you when there's an update and install it for you. On iPhone, AltStore, SideStore or FlareStore show the update if you added the source. If you installed the IPA by hand, download the new one from here. The Linux app tells you when a new version is out, and the website is always up to date."
   },
   {
     "id": "connect",

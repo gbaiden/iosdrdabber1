@@ -14,7 +14,7 @@
 ## Where it works
 
 - Android: APK from the homepage, updates itself in the app.
-- iPhone: through AltStore or SideStore, source https://update.skrunk.org/altstore.json. A free Apple ID means a refresh every 7 days, which AltStore and SideStore handle.
+- iPhone: through AltStore, SideStore, FlareStore or another signer that takes AltStore format repos, source https://update.skrunk.org/altstore.json. A free Apple ID (AltStore, SideStore) means a refresh every 7 days, which they handle; certificate signers like FlareStore, Feather and ESign don't need that. The IPA is also linked in that source for signing by hand, but installed by hand it won't show updates.
 - Windows (installer, updates itself), Mac (Apple Silicon and Intel, updates itself) and Linux (Flatpak). The desktop apps use the computer's own Bluetooth, so no browser flags are needed.
 - Web: Chrome and Edge on a computer, Chrome on Android. On iPhone only the Bluefy browser works; Safari has no Web Bluetooth.
 
