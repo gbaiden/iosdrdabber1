@@ -23,7 +23,7 @@ const ORIGIN = "https://switch.skrunk.org";
 // Files in site/ that are templates or sources, not served as they are.
 const NOT_COPIED = new Set(["index.html", "faq.json"]);
 // Shared with the app's public/ folder; the homepage needs them at the root too.
-const FROM_PUBLIC = ["pfp.webp", "og-image.png"];
+const FROM_PUBLIC = ["pfp.webp", "og-image.png", "og-banner.jpg"];
 
 const escapeHtml = (s) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
