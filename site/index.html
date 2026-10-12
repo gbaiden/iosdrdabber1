@@ -16,16 +16,6 @@
 <meta property="og:url" content="https://switch.skrunk.org/">
 <meta property="og:image" content="https://switch.skrunk.org/og-image.png">
 <meta name="twitter:card" content="summary">
-<script>
-  // Regulars go straight to the app. Anyone who has used the web app on this
-  // site has switch2_ keys in storage; "/?home" always shows this page.
-  try {
-    if (!/[?&]home\b/.test(location.search) &&
-        Object.keys(localStorage).some(function (k) { return k.indexOf("switch2_") === 0; })) {
-      location.replace("/app/" + location.search + location.hash);
-    }
-  } catch (e) { /* storage blocked: just show the page */ }
-</script>
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face{font-family:Inter;src:url(/fonts/inter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}

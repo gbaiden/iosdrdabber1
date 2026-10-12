@@ -31,8 +31,8 @@ switch.skrunk.org/
   app/                the web app (vite build), with its own .htaccess
 ```
 
-Returning web users are forwarded from `/` to `/app/` (anything `switch2_`
-in localStorage); `/?home` always shows the homepage. Homepage source lives in
+Everyone lands on the homepage at `/` (no forwarding, by choice); the web
+app is at `/app/`. Homepage source lives in
 `site/`; `npm run build:site` builds both into `dist-site/` for a local look.
 
 ## APK Deployment

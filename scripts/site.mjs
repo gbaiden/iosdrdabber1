@@ -104,7 +104,7 @@ function markdown(md) {
 function changelogPage(indexHtml) {
   const md = readFileSync(join(ROOT, "CHANGELOG.md"), "utf-8").replace(/^# Changelog\s*/, "");
   // Same head and styles as the homepage, so it looks like part of the site.
-  const head = indexHtml.slice(0, indexHtml.indexOf("<script>"));
+  const head = indexHtml.slice(0, indexHtml.indexOf('<link rel="preload"'));
   const style = indexHtml.match(/<style>[\s\S]*?<\/style>/)[0];
   return `${head
     .replace(/<title>.*<\/title>/, "<title>Changelog: Skrunk Switch Controller</title>")
