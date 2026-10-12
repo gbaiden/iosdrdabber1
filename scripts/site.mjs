@@ -170,7 +170,8 @@ export function assembleWeb(distDir, outDir) {
 
 // CLI: build the app and assemble dist-site/ (or the folder given).
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const out = resolve(process.argv[2] || join(ROOT, "dist-site"));
+  const outArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
+  const out = resolve(outArg || join(ROOT, "dist-site"));
   if (!process.argv.includes("--no-build")) execSync("npx tsc -b && npx vite build", { stdio: "inherit", cwd: ROOT });
   assembleWeb(join(ROOT, "dist"), out);
   console.log(`web root -> ${out}  (homepage at /, app at /app/)`);
