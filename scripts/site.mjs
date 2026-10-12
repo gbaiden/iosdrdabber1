@@ -156,7 +156,22 @@ export function assembleWeb(distDir, outDir) {
   for (const f of FROM_PUBLIC) cpSync(join(ROOT, "public", f), join(outDir, f));
 
   const { html, jsonld } = faqParts();
-  const index = readFileSync(join(SITE, "index.html"), "utf-8")
+  // This release's download links, written into the page so every button
+  // works without JavaScript or the update server; the page swaps in newer
+  // ones from the live feeds when it can.
+  const latest = JSON.parse(readFileSync(join(ROOT, "dist-updates", "latest.json"), "utf-8"));
+  const v = latest.versionName;
+  const desk = `https://update.skrunk.org/desktop/skrunkcontroller-v${v}`;
+  const links = {
+    VERSION: v,
+    APK_URL: latest.apkUrl,
+    WIN_URL: `${desk}-windows-setup.exe`,
+    MAC_URL: `${desk}-macos.dmg`,
+    LINUX_URL: `${desk}-linux.flatpak`,
+  };
+  let template = readFileSync(join(SITE, "index.html"), "utf-8");
+  for (const [k, val] of Object.entries(links)) template = template.split(`{{${k}}}`).join(escapeHtml(val));
+  const index = template
     .replace("{{FAQ_HTML}}", html)
     .replace("{{FAQ_JSONLD}}", JSON.stringify(jsonld, null, 2))
     .replace("{{SOFTWARE_JSONLD}}", JSON.stringify(softwareJsonld(), null, 2));

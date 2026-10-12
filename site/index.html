@@ -159,11 +159,11 @@ footer a:first-child{margin-left:0}
 
     <section class="downloads" id="download" aria-label="Downloads">
       <div class="plats">
-        <a class="plat" data-plat="android" href="https://apk.skrunk.org/"><b>Android</b><span>APK, updates in the app</span><span class="v"></span></a>
-        <a class="plat" data-plat="ios" href="#faq-iphone"><b>iPhone</b><span>AltStore or SideStore</span><span class="v"></span></a>
-        <a class="plat" data-plat="windows" href="#download"><b>Windows</b><span>Installer, updates itself</span><span class="v"></span></a>
-        <a class="plat" data-plat="mac" href="#download"><b>Mac</b><span>Apple Silicon and Intel</span><span class="v"></span></a>
-        <a class="plat" data-plat="linux" href="#download"><b>Linux</b><span>Flatpak</span><span class="v"></span></a>
+        <a class="plat" data-plat="android" href="{{APK_URL}}"><b>Android</b><span>APK, updates in the app</span><span class="v">Version {{VERSION}}</span></a>
+        <a class="plat" data-plat="ios" href="#faq-iphone"><b>iPhone</b><span>AltStore or SideStore</span><span class="v">Version {{VERSION}}</span></a>
+        <a class="plat" data-plat="windows" href="{{WIN_URL}}"><b>Windows</b><span>Installer, updates itself</span><span class="v">Version {{VERSION}}</span></a>
+        <a class="plat" data-plat="mac" href="{{MAC_URL}}"><b>Mac</b><span>Apple Silicon and Intel</span><span class="v">Version {{VERSION}}</span></a>
+        <a class="plat" data-plat="linux" href="{{LINUX_URL}}"><b>Linux</b><span>Flatpak</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="web" href="/app/"><b>Web</b><span>Chrome or Edge, nothing to install</span><span class="v"></span></a>
       </div>
     </section>
@@ -208,6 +208,10 @@ footer a:first-child{margin-left:0}
 
   if (cards[plat]) cards[plat].classList.add("me");
   if (names[plat]) primary.textContent = "Download for " + names[plat];
+  // The links in the page already point at this release's files (filled in
+  // at build time), so the button downloads even if the update server can't
+  // be reached. The live feeds below only swap in anything newer.
+  if (cards[plat] && plat !== "web") primary.href = cards[plat].getAttribute("href");
   if (plat === "ios") {
     primary.href = "#faq-iphone";
     note.textContent = "Installs through AltStore or SideStore. The website works in the Bluefy browser.";
