@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.4
+
+### New
+- switch.skrunk.org is now a homepage, with downloads for every platform, the right one picked for your device, and a FAQ. The web app moved to switch.skrunk.org/app, and your saved rig, settings and Social login carry over.
+
+### Changed
+- "No, don't ask again" in the "is this your rig?" popup is now "Don't ask for this rig", since it only skips that one rig.
+
+### Fixed
+- iPhone: hiding the bottom bar left a strip of it showing, with the tab to bring it back too high. The bar now slides all the way off and the tab sits just above the home bar.
+
 ## 1.3.3
 
 ### New

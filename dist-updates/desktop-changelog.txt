@@ -1,6 +1,3 @@
-version: 1.3.3
-• First desktop release: Windows, Mac and Linux
-• Uses your computer's own Bluetooth, so no Chrome flags and no device picker every time
-• Auto connect works like the phone apps
-• Updates itself on Windows and Mac; Linux shows a download link when a new version is out
-• Asks "is this your rig?" before adding a rig to your Social stats
+version: 1.3.4
+• The "is this your rig?" popup now says "Don't ask for this rig", since it only skips that one rig
+• New homepage at switch.skrunk.org with downloads for every platform and a FAQ
