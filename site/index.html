@@ -122,6 +122,11 @@ footer a:first-child{margin-left:0}
   .faq h2{font-size:32px}
   footer a{margin-left:0;margin-right:18px}
 }
+/* Downloads: phones, computers and the web as three groups */
+.dl-groups{display:grid;grid-template-columns:2fr 3fr 1fr;gap:14px}
+.dl-groups .plats{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
+@media (max-width:1000px){.dl-groups{grid-template-columns:2fr 3fr}.dl-groups .plats:last-child{grid-column:span 2}}
+@media (max-width:720px){.dl-groups{grid-template-columns:1fr;gap:10px}.dl-groups .plats:last-child{grid-column:auto}.dl-groups .plats-3{grid-auto-flow:row;grid-template-columns:1fr 1fr}.dl-groups .plats-3 .plat:last-child{grid-column:span 2}}
 </style>
 <script type="application/ld+json">
 {{SOFTWARE_JSONLD}}
@@ -160,13 +165,19 @@ footer a:first-child{margin-left:0}
     </section>
 
     <section class="downloads" id="download" aria-label="Downloads">
-      <div class="plats">
+      <div class="dl-groups">
+        <div class="plats">
         <a class="plat" data-plat="android" href="{{APK_URL}}"><b>Android</b><span>APK, updates in the app</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="ios" href="#faq-iphone"><b>iPhone</b><span>AltStore, SideStore or FlareStore</span><span class="v">Version {{VERSION}}</span></a>
+        </div>
+        <div class="plats plats-3">
         <a class="plat" data-plat="windows" href="{{WIN_URL}}"><b>Windows</b><span>Installer, updates itself</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="mac" href="{{MAC_URL}}"><b>Mac</b><span>Apple Silicon and Intel</span><span class="v">Version {{VERSION}}</span></a>
         <a class="plat" data-plat="linux" href="{{LINUX_URL}}"><b>Linux</b><span>Flatpak</span><span class="v">Version {{VERSION}}</span></a>
-        <a class="plat" data-plat="web" href="/app/"><b>Web</b><span>Chrome or Edge, nothing to install</span><span class="v"></span></a>
+        </div>
+        <div class="plats">
+        <a class="plat" data-plat="web" href="/app/"><b>Web</b><span>Chrome, Edge, or Bluefy on iPhone</span><span class="v"></span></a>
+        </div>
       </div>
     </section>
 
