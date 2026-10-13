@@ -1351,7 +1351,7 @@ export default function App() {
           {/* Web only: the homepage (downloads, FAQ). */}
           {!isNativeApp && (
             <div className="drawer-row">
-              <a className="drawer-home-link" href="/?home">Apps for your phone and computer, and FAQ</a>
+              <a className="drawer-home-link" href="/">Apps for your phone and computer, and FAQ</a>
             </div>
           )}
         </div>

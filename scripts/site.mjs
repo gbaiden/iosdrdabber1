@@ -144,8 +144,8 @@ ${style}
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="/?home"><img src="/pfp.webp" alt="" width="28" height="28">Skrunk Switch Controller</a>
-    <nav aria-label="Main"><a href="/?home#download">Download</a><a href="/?home#faq">FAQ</a><a href="/app/">Open web app</a></nav>
+    <a class="brand" href="/"><img src="/pfp.webp" alt="" width="28" height="28">Skrunk Switch Controller</a>
+    <nav aria-label="Main"><a href="/#download">Download</a><a href="/#faq">FAQ</a><a href="/changelog">Changelog</a><a href="/app/">Web app</a></nav>
   </header>
   <main class="log">
     <h1>Changelog</h1>
