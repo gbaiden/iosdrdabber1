@@ -17,6 +17,7 @@ import HalloweenBats from "./components/HalloweenBats";
 import HalloweenSpider from "./components/HalloweenSpider";
 import SpookySkeleton from "./components/SpookySkeleton";
 import { isHalloweenSeason } from "./halloween";
+import { openSupport } from "./services/bmc";
 import NumBox from "./components/NumBox";
 import { IconSettings, IconLight, IconStats, IconShare, IconDonate, IconBluetooth, IconPower } from "./components/Icons";
 import type { NavView } from "./components/BottomNav";
@@ -108,14 +109,7 @@ export default function App() {
     clearError,
   } = useDevice();
 
-  const handleDonateClick = useCallback(() => {
-    const btn = document.getElementById('bmc-wbtn') as HTMLElement | null;
-    if (btn) {
-      btn.style.pointerEvents = 'auto';
-      btn.click();
-      btn.style.pointerEvents = 'none';
-    }
-  }, []);
+  const handleDonateClick = useCallback(() => { void openSupport(); }, []);
 
   // Settings drawer
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1692,14 +1686,7 @@ export default function App() {
                 onClick={() => {
                   dismissSkrunkle(true);
                   // Defer until overlay is removed from DOM, then click the real BMC button
-                  setTimeout(() => {
-                    const btn = document.getElementById('bmc-wbtn') as HTMLElement | null;
-                    if (btn) {
-                      btn.style.pointerEvents = 'auto';
-                      btn.click();
-                      btn.style.pointerEvents = 'none';
-                    }
-                  }, 0);
+                  setTimeout(() => { void openSupport(); }, 0);
                 }}
               >
                 buy skrunkle a dab
