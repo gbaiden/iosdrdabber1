@@ -155,8 +155,11 @@ footer a:first-child{margin-left:0}
 @media (max-width:720px){
   .speed{margin-top:70px;padding:24px 20px 20px}
   .speed h2{font-size:24px}
-  .race{grid-template-columns:auto 1fr auto auto;gap:12px 10px}
-  .race .lbl,.race .t{font-size:14px}
+  /* labels get their own line so the bars run the full width */
+  .race{grid-template-columns:1fr auto auto;gap:6px 10px}
+  .race .lbl{grid-column:1 / -1;font-size:14px;margin-top:8px}
+  .race .lbl:first-child{margin-top:0}
+  .race .t{font-size:14px}
   .race .x{font-size:12px}
   .speed + .faq{margin-top:70px}
 }
