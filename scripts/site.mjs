@@ -51,7 +51,9 @@ function faqParts() {
 }
 
 function softwareJsonld() {
-  const rig = (name) => ({ "@type": "Product", name, brand: { "@type": "Brand", name: "Dr. Dabber" }, category: "Electronic dab rig (e-rig)" });
+  // "Thing", not "Product": a Product makes Google expect a price or reviews,
+  // and these are the rigs the app works with, not something sold here.
+  const rig = (name) => ({ "@type": "Thing", name, description: `${name} electronic dab rig (e-rig) made by Dr. Dabber` });
   return {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
