@@ -47,7 +47,13 @@ import { bluetoothService as webService } from "./bluetooth";
 // Capacitor: native bridge sets window.Capacitor before any JS runs via
 // addJavascriptInterface (Android) or WKUserScript (iOS).
 const hasWindow = typeof window !== "undefined";
-const isCapacitor = hasWindow && typeof (window as any).Capacitor !== "undefined";
+//
+// Ask isNativePlatform(), not "is window.Capacitor there": importing
+// @capacitor/core (main.tsx and notify.ts do) creates window.Capacitor on the
+// plain website too. Checking for the object made the website load the
+// Capacitor service and the plugin's web fallback, which never received the
+// rig's data: connected, stuck at 0°F with profiles at 0 / 5.
+const isCapacitor = hasWindow && !!(window as any).Capacitor?.isNativePlatform?.();
 // Tauri (the Windows / macOS app) sets this before any JS runs too. It uses
 // the same service as the phones, over native BLE instead of the plugin.
 const isTauri = hasWindow && "__TAURI_INTERNALS__" in window;
