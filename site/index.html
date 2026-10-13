@@ -137,20 +137,27 @@ footer a:first-child{margin-left:0}
 .speed h2{font-size:28px;letter-spacing:-.02em;margin:0 0 6px;font-weight:650}
 .speed h2 em{font-style:normal;color:var(--lav)}
 .speed .sub{margin:0 0 26px;color:var(--soft);font-size:15px}
-.race{display:grid;grid-template-columns:150px 1fr 70px;align-items:center;gap:10px 16px}
+.speed .sub b{color:var(--body);font-weight:600}
+.race{display:grid;grid-template-columns:150px 1fr 48px 64px;align-items:center;gap:12px 14px}
 .race .lbl{font-size:15px;color:var(--body)}
 .race .track{height:14px;border-radius:99px;background:var(--raised);overflow:hidden}
-.race .fill{height:100%;border-radius:99px;background:#4b5162}
-.race .us .fill,.race .fill.us{background:linear-gradient(90deg,#7c3aed,var(--lav))}
+.race .fill{height:100%;border-radius:99px;background:#4b5162;position:relative;overflow:hidden}
+.race .fill.us{background:linear-gradient(90deg,#7c3aed,var(--lav))}
+/* the part of the official app's bar that fills after ours is done: fades from grey into red */
+.race .over{position:absolute;top:0;right:0;bottom:0;background:linear-gradient(90deg,#4b5162,#f87171)}
 .race .t{font-variant-numeric:tabular-nums;text-align:right;font-size:15px;color:var(--soft);white-space:nowrap}
 .race .t.us{color:var(--lav);font-weight:600}
+.race .x{font-size:13px;font-weight:700;white-space:nowrap}
+.race .x.us{color:var(--lav);font-size:15px}
+.race .chip{display:inline-block;color:#f87171;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:99px;padding:1px 8px;font-variant-numeric:tabular-nums}
 .speed .note{margin:20px 0 0;color:#6f7689;font-size:13px}
 .speed + .faq{margin-top:100px}
 @media (max-width:720px){
   .speed{margin-top:70px;padding:24px 20px 20px}
   .speed h2{font-size:24px}
-  .race{grid-template-columns:auto 1fr auto;gap:12px 12px}
+  .race{grid-template-columns:auto 1fr auto auto;gap:12px 10px}
   .race .lbl,.race .t{font-size:14px}
+  .race .x{font-size:12px}
   .speed + .faq{margin-top:70px}
 }
 </style>
@@ -208,11 +215,11 @@ footer a:first-child{margin-left:0}
     </section>
 
     <section class="speed" id="speed" aria-labelledby="speed-title">
-      <h2 id="speed-title">Connects <em>1.4s faster</em></h2>
-      <p class="sub">Time from tapping Connect until everything on the rig has loaded.</p>
-      <div class="race" role="img" aria-label="Skrunk's app: 5.9 seconds. Official web app: 7.3 seconds.">
-        <span class="lbl">Skrunk's app</span><div class="track"><div class="fill us" style="width:80.8%"></div></div><span class="t us">5.9s ✓</span>
-        <span class="lbl">Official web app</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="t">7.3s</span>
+      <h2 id="speed-title">Connects <em>20% faster</em></h2>
+      <p class="sub">Everything loaded in <b>5.9s</b> instead of 7.3s, about 1.4 seconds sooner.</p>
+      <div class="race" role="img" aria-label="Skrunk's app: 5.9 seconds. Official web app: 7.3 seconds, 1.4 seconds slower.">
+        <span class="lbl">Skrunk's app</span><div class="track"><div class="fill us" style="width:100%"></div></div><span class="t us">5.9s</span><span class="x us">✓</span>
+        <span class="lbl">Official web app</span><div class="track"><div class="fill" style="width:100%"><div class="over" style="width:19.2%"></div></div></div><span class="t" style="color:#f87171">7.3s</span><span class="x"><span class="chip">+1.4s</span></span>
       </div>
       <p class="note">Tested over 20+ connects on the same rig and computer, web app vs web app.</p>
     </section>
@@ -308,21 +315,34 @@ footer a:first-child{margin-left:0}
       note.textContent = "Version " + d.version + ". Also on Android and iPhone, or right in Chrome and Edge.";
     }
   }).catch(function () {});
-  // Connection speed race: both bars grow at the same pace, like a stopwatch,
-  // once the chart first scrolls into view. Without JS (or with reduced motion)
-  // the finished chart is already in the HTML.
+  // Connection speed race: both bars fill all the way, ours in 5.9s and the
+  // official app in 7.3s, once the chart first scrolls into view. After ours
+  // is done, the official app's time slowly turns red, an extra-time pill
+  // counts up, and the rest of its bar fades into red. Without JS (or with
+  // reduced motion) the finished chart is already in the HTML.
   (function () {
     var race = document.querySelector(".race");
     if (!race || !("IntersectionObserver" in window)) return;
     if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    var fills = race.querySelectorAll(".fill"), times = race.querySelectorAll(".t");
-    var T = [5.9, 7.3], MAX = 7.3, PLAY = 2.6; // seconds shown, seconds the animation takes
+    var fills = race.querySelectorAll(".fill"), times = race.querySelectorAll(".t"), xs = race.querySelectorAll(".x");
+    var over = race.querySelector(".over"), chip = race.querySelector(".chip");
+    var US = 5.9, THEM = 7.3, PLAY = 2.8; // seconds shown, seconds the animation takes
+    var grey = [154, 161, 178], red = [248, 113, 113];
+    function mix(k) { return "rgb(" + grey.map(function (g, i) { return Math.round(g + (red[i] - g) * k); }).join(",") + ")"; }
     function draw(s) {
-      for (var i = 0; i < 2; i++) {
-        var v = Math.min(s, T[i]);
-        fills[i].style.width = (v / MAX * 100) + "%";
-        times[i].textContent = v.toFixed(1) + "s" + (i === 0 && s >= T[0] ? " \u2713" : "");
-      }
+      var a = Math.min(s / US, 1), b = Math.min(s / THEM, 1);
+      fills[0].style.width = a * 100 + "%";
+      fills[1].style.width = b * 100 + "%";
+      times[0].textContent = Math.min(s, US).toFixed(1) + "s";
+      times[1].textContent = Math.min(s, THEM).toFixed(1) + "s";
+      xs[0].style.opacity = s >= US ? 1 : 0;
+      var late = Math.max(0, Math.min(s, THEM) - US), k = late / (THEM - US); // 0 to 1 over the extra time
+      times[1].style.color = mix(k);
+      times[1].style.fontWeight = k > 0 ? 600 : 400;
+      chip.textContent = "+" + late.toFixed(1) + "s";
+      xs[1].style.opacity = Math.min(1, k * 3);
+      // the bar's extra part, as a share of its current width
+      over.style.width = b > 0 ? (Math.max(0, b - US / THEM) / b * 100) + "%" : "0";
     }
     draw(0);
     var io = new IntersectionObserver(function (es) {
@@ -331,9 +351,9 @@ footer a:first-child{margin-left:0}
       var t0 = null;
       requestAnimationFrame(function f(ts) {
         if (t0 === null) t0 = ts;
-        var s = (ts - t0) / 1000 * (MAX / PLAY);
+        var s = (ts - t0) / 1000 * (THEM / PLAY);
         draw(s);
-        if (s < MAX) requestAnimationFrame(f); else draw(MAX);
+        if (s < THEM) requestAnimationFrame(f); else draw(THEM);
       });
     }, { threshold: 0.6 });
     io.observe(race);
