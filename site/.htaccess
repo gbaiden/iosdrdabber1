@@ -17,3 +17,12 @@ DirectoryIndex index.html
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
+
+# Compress text files (HTML, CSS, JS, JSON, SVG...) on the way out. Covers
+# /app/ too. If the host doesn't have mod_deflate this block is skipped, so it
+# can't break anything. Fonts and images are already compressed.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/xml application/xml text/javascript application/javascript application/json image/svg+xml application/manifest+json
+  Header append Vary Accept-Encoding env=!dont-vary
+</IfModule>
+
