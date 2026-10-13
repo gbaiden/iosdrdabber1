@@ -1621,7 +1621,7 @@ export default function App() {
 
       {/* Device picker popup */}
       {showDevicePicker && (
-        <div className="disclaimer-overlay">
+        <div className="disclaimer-overlay" data-nosnippet="">
           <div className="disclaimer-box">
             <h2 className="disclaimer-title">Select Device</h2>
             <p className="disclaimer-body" style={{ textAlign: 'center' }}>
@@ -1644,7 +1644,7 @@ export default function App() {
 
       {/* Is this your rig? */}
       {rigPrompt && !showSkrunkleModal && (
-        <div className="disclaimer-overlay">
+        <div className="disclaimer-overlay" data-nosnippet="">
           <div className="disclaimer-box">
             <h2 className="disclaimer-title">is this your rig?</h2>
             <p className="disclaimer-body">
@@ -1673,7 +1673,7 @@ export default function App() {
 
       {/* Skrunkle support modal */}
       {showSkrunkleModal && (
-        <div className="disclaimer-overlay">
+        <div className="disclaimer-overlay" data-nosnippet="">
           <div className="disclaimer-box">
             <h2 className="disclaimer-title">support skrunkle?</h2>
             <p className="disclaimer-body">
@@ -1706,7 +1706,7 @@ export default function App() {
 
       {/* Native app promo for Android users */}
       {showNativePromo && (
-        <div className="disclaimer-overlay">
+        <div className="disclaimer-overlay" data-nosnippet="">
           <div className="disclaimer-box">
             <h2 className="disclaimer-title">Get the Native App</h2>
             <p className="disclaimer-body">
@@ -1757,7 +1757,7 @@ export default function App() {
 
       {/* Cleaning Assist Modal */}
       {showCleanModal && (
-        <div className="disclaimer-overlay">
+        <div className="disclaimer-overlay" data-nosnippet="">
           <div className="disclaimer-box">
             <h2 className="disclaimer-title">🧹 Cleaning Assist</h2>
             <p className="disclaimer-body">
