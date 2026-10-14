@@ -191,7 +191,13 @@ export async function handle(req: Request, db: Db): Promise<Response> {
   const path = url.pathname.replace(/^.*?\/rig-api/, "").replace(/\/+$/, "") || "/";
 
   if (req.method === "GET" && (path === "/v1/openapi.json" || path === "/" || path === "/v1")) {
-    return json(200, openapi(url.origin + url.pathname.replace(/\/(v1.*)?$/, "")));
+    // The public address, not the one this request arrived on: behind
+    // Supabase's gateway the path has lost its /functions/v1 prefix.
+    const project = typeof Deno !== "undefined" ? Deno.env.get("SUPABASE_URL") : null;
+    const server = project
+      ? project.replace(/\/$/, "") + "/functions/v1/rig-api"
+      : url.origin + url.pathname.replace(/\/(v1.*)?$/, "");
+    return json(200, openapi(server));
   }
 
   // ---- key
