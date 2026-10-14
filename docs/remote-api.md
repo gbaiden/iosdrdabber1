@@ -49,6 +49,10 @@ Send the key as `Authorization: Bearer skr_...`.
 | `set_auto_off` | settings | `minutes` 0-60 | |
 | `set_stealth` | settings | `enabled` | |
 
+**While the rig is firing, `set_temperature`, `set_mode`, `set_curve`,
+`set_hold_time` and `set_profile` are all refused, for every profile.** Only
+`stop`, `add_time`, lights, haptics, auto off and stealth work mid-session.
+
 Every command also needs the rig connected and done loading, and is refused
 while cleaning assist runs. Cleaning assist and renaming the rig are not in
 the API.

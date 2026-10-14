@@ -294,7 +294,8 @@ function openapi(server: string) {
       description:
         "Control your own Dr Dabber Switch 2 or Switch Go through the app. The app must be open, " +
         "connected to the rig, with remote control turned on (Social > Profile > Advanced). " +
-        "Every command runs through the same code and limits as the app's own buttons.",
+        "Every command runs through the same code and limits as the app's own buttons. " +
+        "While the rig is firing, temperature, mode, curve, hold time and profile changes are refused.",
     },
     servers: [{ url: server }],
     components: {

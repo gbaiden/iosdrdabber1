@@ -48,6 +48,12 @@ export interface RemoteContext {
 export class Refused extends Error {}
 const no = (msg: string): never => { throw new Refused(msg); };
 
+/** Refused while heating: anything that changes the temperature, directly
+ *  or by switching what decides it. */
+export const HEAT_LOCKED = new Set([
+  "set_temperature", "set_mode", "set_curve", "set_hold_time", "set_profile",
+]);
+
 export const MODE_BY_NAME: Record<string, number> = {
   steady: 0xa1, ascent: 0xb1, descent: 0xc1, valley: 0xd1, hill: 0xe1, custom: 0xf1,
 };
@@ -136,6 +142,14 @@ export async function runRemote(action: string, rawArgs: unknown, ctx: RemoteCon
   if (!s.connected) no("No rig connected.");
   if (s.a9ReceivedCount < 1 || s.profile < 1) no("The rig is still connecting.");
   if (ctx.cleaning()) no("Cleaning assist is running.");
+
+  // Nothing that changes what the heater is aiming for runs mid-session, for
+  // any profile. Stricter than the app on purpose: the buttons already hide
+  // +/- while firing, but a script can't see that and shouldn't get to try.
+  // Stop, +10, lights and the other settings still work.
+  if (s.heating && HEAT_LOCKED.has(action)) {
+    no("The rig is firing. Temps, modes, curves, hold time and profile are locked until the session ends.");
+  }
 
   const active = s.profile;
   const done = () => snapshot(ctx.state(), ctx.stealth(), ctx.holdDurations());
