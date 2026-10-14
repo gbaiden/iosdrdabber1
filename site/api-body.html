@@ -127,12 +127,13 @@
   <tr><td>403</td><td>The key's level is too low for that.</td></tr>
   <tr><td>409</td><td>The app isn't open with remote control on.</td></tr>
   <tr><td>422</td><td>The app refused it. <code>error</code> says why.</td></tr>
-  <tr><td>429</td><td>Too many requests. Wait the number of seconds in <code>Retry-After</code>.</td></tr>
+  <tr><td>429</td><td>Too many requests, or the account used its 500 calls for the day. Wait the number of seconds in <code>Retry-After</code>.</td></tr>
   <tr><td>504</td><td>The app never picked it up. It was dropped, not saved for later.</td></tr>
 </table>
 
 <h2 id="limits">Limits</h2>
 <ul>
+  <li>500 API calls a day per account, commands and <code>GET /v1/state</code> together. Resets at midnight UTC. The database read in "Reading it often" doesn't count.</li>
   <li>30 commands a minute per key.</li>
   <li>5 seconds between <code>start</code> commands.</li>
   <li>10 keys per account.</li>
@@ -182,12 +183,16 @@ print(state["temperature"], "°F")</pre>
 sensor:
   - platform: rest
     name: Rig temperature
-    resource: "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/state"
+    resource: "https://rvhzqvhigfseqgtpkmhl.supabase.co/rest/v1/rpc/remote_read_state"
+    method: POST
     headers:
-      Authorization: "Bearer skr_yourkeyhere"
+      apikey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc"
+      Content-Type: "application/json"
+    payload: '{"p_key": "skr_yourkeyhere"}'
     value_template: "{{ value_json.state.temperature if value_json.online else 'unavailable' }}"
     unit_of_measurement: "°F"
     scan_interval: 10</pre>
+<p>The sensor uses the database read from <a href="#state">Reading the state</a>, so checking every 10 seconds doesn't use up your daily calls.</p>
 
 <h3 id="obs">OBS</h3>
 <p><a href="/files/obs-rig-control.py" download>obs-rig-control.py</a> adds hotkeys for Fire, Stop, +10 and profiles 1 to 5, and keeps a text source on your scene showing the live temp. It can also stop the rig when your stream or recording ends.</p>

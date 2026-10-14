@@ -40,6 +40,7 @@ const SCOPE_RANK = { read: 0, settings: 1, fire: 2 } as const;
 // Limits. The app checks every command again against the same rules as the
 // buttons; these just stop a runaway script before it gets that far.
 const PER_MINUTE = 30;          // commands per key per minute
+const PER_DAY = 500;            // all API calls per account per day (UTC); part34
 const FIRE_COOLDOWN_MS = 5000;  // between start commands, per account
 const STATE_FRESH_MS = 10000;   // app publishes every second; older than this = offline
 const CLAIM_WAIT_MS = 6000;     // matches remote_claim's 6 second window
@@ -56,6 +57,8 @@ export interface Db {
   insertCommand(row: { user_id: string; key_id: string; key_name: string; action: string; args: unknown }): Promise<CommandRow>;
   command(id: string, userId: string): Promise<CommandRow | null>;
   expire(id: string): Promise<void>;
+  /** Counts this call against the account's day and returns the new total. */
+  countCall(userId: string): Promise<number>;
 }
 export interface KeyRow { id: string; user_id: string; name: string; scope: "read" | "settings" | "fire"; revoked_at: string | null; last_used_at?: string | null }
 export interface StateRow { enabled: boolean; state: Record<string, unknown>; updated_at: string }
@@ -111,6 +114,13 @@ export function restDb(url: string, serviceKey: string): Db {
     },
     async expire(id) {
       await patch(`remote_commands?id=eq.${id}&status=eq.pending`, { status: "expired", finished_at: new Date().toISOString() });
+    },
+    async countCall(userId) {
+      const r = await fetch(base + "rpc/remote_count_call", { method: "POST", headers: h, body: JSON.stringify({ p_user: userId }) });
+      // Before part34 is run the counter doesn't exist; don't block anyone over it.
+      if (r.status === 404) return 0;
+      if (!r.ok) throw new Error(`db ${r.status}: ${await r.text()}`);
+      return Number(await r.json()) || 0;
     },
   };
 }
@@ -210,6 +220,18 @@ export async function handle(req: Request, db: Db): Promise<Response> {
   // second would otherwise write to the database every second for nothing.
   if (!key.last_used_at || Date.now() - Date.parse(key.last_used_at) > 60000) {
     db.touchKey(key.id).catch(() => {});
+  }
+
+  // ---- daily limit, shared by every call this account makes
+  const used = await db.countCall(key.user_id);
+  if (used > PER_DAY) {
+    const now = new Date();
+    const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    const wait = Math.ceil((midnight - now.getTime()) / 1000);
+    return fail(429, "daily_limit",
+      `This account has used its ${PER_DAY} API calls for today. It resets at midnight UTC. ` +
+      "For reading the state often, use remote_read_state instead (see the docs); it doesn't count.",
+      { "Retry-After": String(wait) });
   }
 
   // ---- state
@@ -328,7 +350,7 @@ function openapi(server: string) {
             "200": { description: "done" }, "202": { description: "still running" },
             "403": { description: "key scope too low" }, "409": { description: "app offline" },
             "422": { description: "the app refused it (same reason the button would)" },
-            "429": { description: "rate limited" }, "504": { description: "the app never picked it up" },
+            "429": { description: "rate limited, or the account's 500 calls for the day are used up" }, "504": { description: "the app never picked it up" },
           },
         },
       },

@@ -305,10 +305,25 @@ async function cmd(action, args) {
   return r;
 }
 
+// State comes from the database read (part33), not GET /v1/state: it doesn't
+// count against the 500 API calls a day, so auto refresh can run all day.
+const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc";
 async function getState(log) {
-  const r = await call("GET", "/v1/state", null, "state", { log });
-  if (r.status === 200 && r.data) showState(r.data);
-  else setOnline(null, r.status ? `HTTP ${r.status}` : "can't reach");
+  const db = $("#base").value.trim().replace(/\/functions\/v1\/rig-api\/?$/, "");
+  const t0 = performance.now();
+  let status = 0, data = null;
+  try {
+    const r = await fetch(db + "/rest/v1/rpc/remote_read_state", {
+      method: "POST",
+      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_key: $("#key").value.trim() }),
+    });
+    status = r.status; data = await r.json().catch(() => null);
+    if (data && /bad key/.test(data.message || "")) { status = 401; data = { error: "bad_key", message: "That API key doesn't exist or was deleted." }; }
+  } catch (e) { data = { error: "network", message: String(e.message || e) }; }
+  if (log) addLog("state (database read)", status, Math.round(performance.now() - t0), data, null);
+  if (status === 200 && data) showState(data);
+  else setOnline(null, status ? `HTTP ${status}` : "can't reach");
 }
 
 async function openapi() {

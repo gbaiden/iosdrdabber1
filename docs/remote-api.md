@@ -76,11 +76,12 @@ the API.
 | 403 | key scope too low |
 | 409 | app not open with remote control on |
 | 422 | the app refused it; `error` says why, in the same words as the app |
-| 429 | rate limited; see `Retry-After` |
+| 429 | rate limited, or the 500 a day are used up; see `Retry-After` |
 | 504 | the app never picked it up within 6s; it was dropped, not queued |
 
 ## Limits
 
+- 500 API calls a day per account (commands and `GET /v1/state` together), reset at midnight UTC (`supabase/part34`). The database read doesn't count.
 - 30 commands a minute per key.
 - 5 seconds between `start` commands per account.
 - 10 live keys per account.
