@@ -41,7 +41,7 @@ const SCOPE_RANK = { read: 0, settings: 1, fire: 2 } as const;
 // buttons; these just stop a runaway script before it gets that far.
 const PER_MINUTE = 30;          // commands per key per minute
 const FIRE_COOLDOWN_MS = 5000;  // between start commands, per account
-const STATE_FRESH_MS = 15000;   // app publishes every ~3s; older than this = offline
+const STATE_FRESH_MS = 10000;   // app publishes every second; older than this = offline
 const CLAIM_WAIT_MS = 6000;     // matches remote_claim's 6 second window
 const RUN_WAIT_MS = 20000;      // once claimed, how long to wait for the result
 
@@ -57,7 +57,7 @@ export interface Db {
   command(id: string, userId: string): Promise<CommandRow | null>;
   expire(id: string): Promise<void>;
 }
-export interface KeyRow { id: string; user_id: string; name: string; scope: "read" | "settings" | "fire"; revoked_at: string | null }
+export interface KeyRow { id: string; user_id: string; name: string; scope: "read" | "settings" | "fire"; revoked_at: string | null; last_used_at?: string | null }
 export interface StateRow { enabled: boolean; state: Record<string, unknown>; updated_at: string }
 export interface CommandRow {
   id: string; action: string; args: unknown; status: string;
@@ -80,7 +80,7 @@ export function restDb(url: string, serviceKey: string): Db {
   const cmdCols = "id,action,args,status,result,error,created_at,finished_at";
   return {
     async keyByHash(hash) {
-      const rows = await get(`remote_api_keys?select=id,user_id,name,scope,revoked_at&key_hash=eq.${hash}`);
+      const rows = await get(`remote_api_keys?select=id,user_id,name,scope,revoked_at,last_used_at&key_hash=eq.${hash}`);
       return rows[0] ?? null;
     },
     async touchKey(id) { await patch(`remote_api_keys?id=eq.${id}`, { last_used_at: new Date().toISOString() }); },
@@ -206,7 +206,11 @@ export async function handle(req: Request, db: Db): Promise<Response> {
   if (!/^skr_[A-Za-z0-9]{20,64}$/.test(raw)) return fail(401, "no_key", "Send your API key as: Authorization: Bearer skr_...");
   const key = await db.keyByHash(await sha256Hex(raw));
   if (!key || key.revoked_at) return fail(401, "bad_key", "That API key doesn't exist or was deleted.");
-  db.touchKey(key.id).catch(() => {});
+  // "Last used" only needs to be roughly right. An overlay reading every
+  // second would otherwise write to the database every second for nothing.
+  if (!key.last_used_at || Date.now() - Date.parse(key.last_used_at) > 60000) {
+    db.touchKey(key.id).catch(() => {});
+  }
 
   // ---- state
   if (req.method === "GET" && path === "/v1/state") {

@@ -32,6 +32,12 @@ import urllib.request
 import obspython as obs
 
 DEFAULT_ADDRESS = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api"
+# The readout reads the database directly instead of going through the API:
+# API calls are capped on the free plan, database reads aren't. This is
+# Supabase's public key, the same one the web app ships with; your API key
+# is what unlocks your rig.
+DB = "https://rvhzqvhigfseqgtpkmhl.supabase.co"
+ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc"
 DEFAULT_FORMAT = "{temp}°F  {status}"
 
 # Hotkeys: (id, label in OBS, action, args)
@@ -52,7 +58,7 @@ cfg = {
     "source": "",
     "format": DEFAULT_FORMAT,
     "offline_text": "",
-    "poll": 2,
+    "poll": 1,
     "stop_on_end": True,
 }
 
@@ -92,6 +98,32 @@ def request(method, path, body=None, timeout=12):
         return 0, {"message": str(e)}
 
 
+def read_state(timeout=8):
+    """The same thing GET /v1/state returns, read from the database."""
+    if not cfg["key"]:
+        return 0, {"message": "No API key set"}
+    req = urllib.request.Request(
+        DB + "/rest/v1/rpc/remote_read_state",
+        data=json.dumps({"p_key": cfg["key"]}).encode(),
+        method="POST",
+        headers={"apikey": ANON, "Authorization": "Bearer " + ANON,
+                 "Content-Type": "application/json", "User-Agent": "obs-rig-control/1"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return 200, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            data = json.loads(e.read().decode() or "{}")
+        except ValueError:
+            data = {}
+        if "bad key" in (data.get("message") or ""):
+            return 401, {"message": "That API key doesn't exist or was deleted."}
+        return e.code, data
+    except Exception as e:
+        return 0, {"message": str(e)}
+
+
 def send(action, args=None):
     """Sends a command on its own thread, so OBS never waits on the network."""
     def work():
@@ -115,7 +147,7 @@ def send(action, args=None):
 def poll_loop():
     while running:
         if cfg["key"]:
-            status, data = request("GET", "/v1/state", timeout=8)
+            status, data = read_state()
             if status == 200:
                 latest["online"] = bool(data.get("online"))
                 latest["state"] = data.get("state") if latest["online"] else None
@@ -233,7 +265,7 @@ def script_properties():
 
 def test_connection(props, prop):
     def work():
-        status, data = request("GET", "/v1/state")
+        status, data = read_state()
         if status == 200:
             s = data.get("state") or {}
             if not data.get("online"):
@@ -252,7 +284,7 @@ def script_defaults(settings):
     obs.obs_data_set_default_string(settings, "address", DEFAULT_ADDRESS)
     obs.obs_data_set_default_string(settings, "format", DEFAULT_FORMAT)
     obs.obs_data_set_default_string(settings, "offline_text", "")
-    obs.obs_data_set_default_int(settings, "poll", 2)
+    obs.obs_data_set_default_int(settings, "poll", 1)
     obs.obs_data_set_default_bool(settings, "stop_on_end", True)
 
 
@@ -263,7 +295,7 @@ def script_update(settings):
     cfg["source"] = obs.obs_data_get_string(settings, "source")
     cfg["format"] = obs.obs_data_get_string(settings, "format") or DEFAULT_FORMAT
     cfg["offline_text"] = obs.obs_data_get_string(settings, "offline_text")
-    cfg["poll"] = obs.obs_data_get_int(settings, "poll") or 2
+    cfg["poll"] = obs.obs_data_get_int(settings, "poll") or 1
     cfg["stop_on_end"] = obs.obs_data_get_bool(settings, "stop_on_end")
     last_text = None  # redraw with the new settings
 

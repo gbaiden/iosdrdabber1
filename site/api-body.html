@@ -68,7 +68,15 @@
     "auto_off": 15
   }
 }</pre>
-<p>Temps are always in °F. The app sends a fresh copy about every 3 seconds.</p>
+<p>Temps are always in °F. The app sends a fresh copy about every second.</p>
+
+<h3>Reading it often</h3>
+<p>If you read the state more than every few seconds, like an overlay or a dashboard, use this instead. It returns exactly the same thing, but it reads straight from the database, so it's lighter on the server.</p>
+<pre>curl -X POST https://rvhzqvhigfseqgtpkmhl.supabase.co/rest/v1/rpc/remote_read_state \
+  -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc" \
+  -H "Content-Type: application/json" \
+  -d '{"p_key": "skr_yourkeyhere"}'</pre>
+<p>That long <code>apikey</code> is the server's public key, the same for everyone. Your own key goes in <code>p_key</code>.</p>
 
 <h2 id="commands">Sending a command</h2>
 <pre>curl -X POST https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/command \
@@ -129,7 +137,7 @@
   <li>5 seconds between <code>start</code> commands.</li>
   <li>10 keys per account.</li>
   <li>If the app doesn't pick up a command within 6 seconds, it's thrown away. A phone that comes back online later never runs old commands.</li>
-  <li>The app shows a note at the top every time a command comes in, and the Advanced tab lists everything from the last hour. Older commands are deleted.</li>
+  <li>The app shows a note at the top every time a command comes in, and the Advanced tab lists everything from the last 15 minutes. Older commands are deleted.</li>
 </ul>
 
 <h2 id="examples">Examples</h2>

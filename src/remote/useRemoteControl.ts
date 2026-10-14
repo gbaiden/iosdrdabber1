@@ -3,7 +3,7 @@ import { runRemote, snapshot, describe, Refused, type RemoteActions } from "./ex
 import { readRemoteEnabled, REMOTE_EVENT } from "./enabled";
 import { bluetoothService } from "../services";
 
-const PUBLISH_MS = 3000;
+const PUBLISH_MS = 1000;
 
 interface Options {
   socialOn: boolean;
@@ -15,7 +15,7 @@ interface Options {
 
 /**
  * Remote control, while it's switched on for this device and Social is on:
- * publishes the rig's state every few seconds and runs commands sent through
+ * publishes the rig's state every second and runs commands sent through
  * the API. Returns a short line to show in the app when a command lands
  * ("Home Assistant set to 420°F"), so a command is never invisible.
  *

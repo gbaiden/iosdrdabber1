@@ -1,8 +1,8 @@
 -- PHASE 1 — part 32. Run after part 31.
 --
 -- Remote commands only need to stick around long enough to see whether one
--- worked. Part 31 kept them 14 days, pruned once a day. This switches the
--- job to every hour, keeping only the last hour.
+-- worked. This runs the prune every 15 minutes and keeps only the last 15
+-- minutes. Safe to run again: it replaces the job each time.
 
 do $$
 begin
@@ -13,9 +13,9 @@ end $$;
 
 select cron.schedule(
   'prune-remote-commands',
-  '7 * * * *',
-  $job$ delete from public.remote_commands where created_at < now() - interval '1 hour'; $job$
+  '*/15 * * * *',
+  $job$ delete from public.remote_commands where created_at < now() - interval '15 minutes'; $job$
 );
 
 -- Clear out what's already older than an hour.
-delete from public.remote_commands where created_at < now() - interval '1 hour';
+delete from public.remote_commands where created_at < now() - interval '15 minutes';

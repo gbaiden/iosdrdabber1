@@ -269,7 +269,7 @@ export default function SocialRemote() {
           </ul>
         )}
         <p className="social-gate-note">
-          Shows the last hour; older commands are deleted. &ldquo;Missed&rdquo; means
+          Shows the last 15 minutes; older commands are deleted. &ldquo;Missed&rdquo; means
           the app wasn&#39;t listening, so it was dropped rather than run late.
         </p>
       </section>

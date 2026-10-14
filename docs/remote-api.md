@@ -31,6 +31,14 @@ Send the key as `Authorization: Bearer skr_...`.
 | `GET /v1/commands/{id}` | check a command later |
 | `GET /v1/openapi.json` | machine readable description, no key needed |
 
+### Reading the state often
+
+`POST https://<project>.supabase.co/rest/v1/rpc/remote_read_state` with
+`apikey: <anon key>` and body `{"p_key": "skr_..."}` returns the same thing
+as `GET /v1/state`, straight from the database (`supabase/part33`). Edge
+function calls are capped on the free plan (500k a month); database reads
+aren't counted per request. The overlays in `tools/` and the OBS script use it.
+
 ### Actions
 
 | Action | Key | Args | Refused when (same as the button) |
@@ -79,7 +87,7 @@ the API.
 - A command not picked up within 6 seconds is marked expired and can never
   run later, so a phone coming back online doesn't replay old commands.
 - The app shows a note at the top for every command it runs.
-- The activity log keeps the last hour. Older commands are deleted every hour.
+- The activity log keeps the last 15 minutes. Older commands are deleted every 15 minutes.
 
 ## Example
 

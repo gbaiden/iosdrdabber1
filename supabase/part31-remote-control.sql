@@ -199,12 +199,12 @@ end $$;
 
 -- ---------------------------------------------------------------- cleanup
 
--- The log only needs to be recent: hourly, keeping the last hour. Skipped
+-- The log only needs to be recent: every 15 minutes, keeping the last 15. Skipped
 -- where pg_cron isn't installed.
 do $$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('prune-remote-commands', '7 * * * *',
-      $job$ delete from public.remote_commands where created_at < now() - interval '1 hour'; $job$);
+    perform cron.schedule('prune-remote-commands', '*/15 * * * *',
+      $job$ delete from public.remote_commands where created_at < now() - interval '15 minutes'; $job$);
   end if;
 end $$;
