@@ -6,7 +6,7 @@
  *   npm run release -- --minor   # 1.2.5 -> 1.3.0
  *   npm run release -- --major   # 1.2.5 -> 2.0.0
  *   npm run release -- --dry-run # show every change, write nothing
- *   npm run release -- --skip-apk        # web build + latest.json only
+ *   npm run release -- --skip-apk        # web build only (Android version and latest.json untouched)
  *   npm run release -- --skip-web        # APK + latest.json only
  *   npm run release -- --release         # release APK + release/ web dir
  *   npm run release -- --changelog "..." # skip the interactive prompt
@@ -179,7 +179,10 @@ if (SKIP_APK) {
 
 // ---------------------------------------------------------------- 1. version
 
-step(1, TOTAL, 'Bump version');
+// A web-only run (--skip-apk) leaves the Android version alone. It used to
+// bump build.gradle and then write latest.json for an APK that was never
+// built, which would have every phone prompting for an update that 404s.
+step(1, TOTAL, SKIP_APK ? 'Version — unchanged (--skip-apk is web only)' : 'Bump version');
 
 const parts = curName.split('.').map((n) => parseInt(n, 10));
 while (parts.length < 3) parts.push(0);
@@ -195,21 +198,25 @@ const newCode = curCode + 1;
 const apkName = `skrunkcontrollerv${newName}.apk`;
 const apkUrl  = `${UPDATE_HOST}/apks/${apkName}`;
 
-console.log(`  ${C.bold}${curName} (${curCode})  →  ${C.green}${newName} (${newCode})${C.reset}  ${C.dim}[${BUMP}]${C.reset}`);
+if (SKIP_APK) {
+  info(`Android stays at ${curName} (${curCode})`);
+} else {
+  console.log(`  ${C.bold}${curName} (${curCode})  →  ${C.green}${newName} (${newCode})${C.reset}  ${C.dim}[${BUMP}]${C.reset}`);
 
-if (existsSync(resolve(APKS_DIR, apkName))) {
-  warn(`${apkName} already exists in dist-updates/apks/ and will be overwritten.`);
+  if (existsSync(resolve(APKS_DIR, apkName))) {
+    warn(`${apkName} already exists in dist-updates/apks/ and will be overwritten.`);
+  }
+
+  const bumpedGradle = gradleSrc
+    .replace(/versionCode\s+\d+/,      `versionCode ${newCode}`)
+    .replace(/versionName\s+"[^"]+"/,  `versionName "${newName}"`);
+
+  // Guard against a regex that silently matched nothing.
+  if (!bumpedGradle.includes(`versionCode ${newCode}`) || !bumpedGradle.includes(`versionName "${newName}"`)) {
+    die('Version replacement in build.gradle produced no change — refusing to continue.');
+  }
+  write(GRADLE, bumpedGradle, `build.gradle (${newName} / ${newCode})`);
 }
-
-const bumpedGradle = gradleSrc
-  .replace(/versionCode\s+\d+/,      `versionCode ${newCode}`)
-  .replace(/versionName\s+"[^"]+"/,  `versionName "${newName}"`);
-
-// Guard against a regex that silently matched nothing.
-if (!bumpedGradle.includes(`versionCode ${newCode}`) || !bumpedGradle.includes(`versionName "${newName}"`)) {
-  die('Version replacement in build.gradle produced no change — refusing to continue.');
-}
-write(GRADLE, bumpedGradle, `build.gradle (${newName} / ${newCode})`);
 
 // ---------------------------------------------------------------- 2. web build
 
@@ -240,6 +247,15 @@ if (SKIP_WEB) {
     writeFileSync(STATE, JSON.stringify(state, null, 2));
     ok(`web ${webVersion} → ${webDir} (homepage at /, app at /app/)`);
   }
+}
+
+// Web only: nothing Android-side to do, so stop here, before the APK,
+// changelog and latest.json steps.
+if (SKIP_APK) {
+  console.log(`\n${C.green}${C.bold}${DRY ? 'Dry run complete — nothing was written.' : 'Web build ready.'}${C.reset}`);
+  if (webDir) console.log(`  web       ${webDir}`);
+  console.log(`  ${C.dim}Android version and latest.json were not touched.${C.reset}`);
+  process.exit(0);
 }
 
 // ---------------------------------------------------------------- 3. APK
