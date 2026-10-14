@@ -24,8 +24,8 @@ export const ACTIONS: Record<string, { scope: "read" | "settings" | "fire"; doc:
   add_time:         { scope: "fire",     doc: "Add 10 seconds to the running session, within the rig's limits." },
   stop:             { scope: "settings", doc: "Stop heating. Allowed with a settings key, so anything that can change settings can also turn the rig off." },
   set_profile:      { scope: "settings", doc: "args: {profile: 1-5}" },
-  set_temperature:  { scope: "settings", doc: "args: {temp: 250-650 (°F), profile?: 1-5}" },
-  set_mode:         { scope: "settings", doc: "args: {mode: 'steady'|'hill'|'valley'|'custom'|..., profile?: 1-5}" },
+  set_temperature:  { scope: "settings", doc: "args: {temp: 300-650 (°F), profile?: 1-5}. Refused mid-session or on Custom, like the +/- buttons." },
+  set_mode:         { scope: "settings", doc: "args: {mode: steady|ascent|descent|valley|hill|custom, profile?: 1-5}" },
   set_hold_time:    { scope: "settings", doc: "args: {seconds: 15-90, profile?: 1-5}" },
   set_curve:        { scope: "settings", doc: "args: {points: [{temp, time}] 2-6 points, profile?: 1-5}. Same limits as the curve editor." },
   set_light_mode:   { scope: "settings", doc: "args: {mode: light mode name or number}" },
@@ -160,7 +160,7 @@ function checkArgs(action: string, a: Record<string, unknown>): string | null {
   switch (action) {
     case "start": case "stop": case "add_time": return null;
     case "set_profile": return int("profile", 1, 5);
-    case "set_temperature": return int("temp", 250, 650) ?? prof();
+    case "set_temperature": return int("temp", 300, 650) ?? prof();
     case "set_hold_time": return int("seconds", 15, 90) ?? prof();
     case "set_mode": return (typeof a.mode === "string" || typeof a.mode === "number" ? null : "mode is required") ?? prof();
     case "set_light_mode": return typeof a.mode === "string" || typeof a.mode === "number" ? null : "mode is required";
@@ -252,7 +252,7 @@ export async function handle(req: Request, db: Db): Promise<Response> {
 
     const s = await db.state(key.user_id);
     if (!s || !s.enabled || Date.now() - Date.parse(s.updated_at) >= STATE_FRESH_MS) {
-      return fail(409, "offline", "The app isn't open with remote control on and a rig connected.");
+      return fail(409, "offline", "The app isn't open with remote control turned on.");
     }
 
     const cmd = await db.insertCommand({ user_id: key.user_id, key_id: key.id, key_name: key.name, action, args });

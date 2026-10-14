@@ -33,6 +33,7 @@ import { triggerSpooky } from "./SpookySkeleton";
 import { formatSeconds } from "../services/socialLeaderboard";
 import SocialFriendProfiles, { type ImportFn } from "./SocialFriendProfiles";
 import SocialLoading from "./SocialLoading";
+import SocialRemote from "./SocialRemote";
 import SocialPrivacyToggles, { type PrivacyPatch } from "./SocialPrivacyToggles";
 import { formatError } from "../services/socialError";
 import type { ProfileNames } from "../profileNames";
@@ -54,11 +55,12 @@ interface Props {
 
 const EMPTY: FriendLists = { friends: [], incoming: [], outgoing: [] };
 
-type Section = "account" | "rigs" | "friends";
+type Section = "account" | "rigs" | "friends" | "advanced";
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "account", label: "Account" },
   { key: "rigs", label: "Rigs & Sync" },
   { key: "friends", label: "Friends" },
+  { key: "advanced", label: "Advanced" },
 ];
 
 export default function SocialProfile({
@@ -800,6 +802,8 @@ export default function SocialProfile({
         </section>
         </>
       )}
+
+      {section === "advanced" && <SocialRemote />}
     </div>
   );
 }

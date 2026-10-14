@@ -32,6 +32,7 @@ import {
   subscribeAppSettings,
 } from "./appSettings";
 import type { AppSettings } from "./appSettings";
+import { useRemoteControl } from "./remote/useRemoteControl";
 import "./App.css";
 
 function fToC(f: number): number {
@@ -781,6 +782,25 @@ export default function App() {
     setCleanCountdown(null);
     setShowCleanModal(false);
   }, [stopClean]);
+
+  // Remote control (Social > Profile > Advanced). Off unless switched on for
+  // this device. Every command goes through runRemote, which allows exactly
+  // what the buttons allow right now; these are the same calls they make.
+  const remote = useRemoteControl({
+    socialOn,
+    stealth: stealthFireEnabled,
+    cleaning: cleaningActive,
+    holdDurations,
+    actions: {
+      startHeat, stopHeat, stealthFire, addTime, setProfile, setTemperature,
+      setProfileTemperature, setHeatMode, setProfileMode,
+      setHoldTime: (s: number, p: number) => setHoldTime(s, p),
+      updateHoldDuration,
+      setCustomCurve, setProfileCustomCurve, setLightMode,
+      setBrightness, setHaptic, setAutoShutOff,
+      setStealth: handleToggleStealthFire,
+    },
+  });
 
 
 
@@ -1847,6 +1867,10 @@ export default function App() {
             myProfileNames={shownNames?.names ?? null}
           />
         </Suspense>
+      )}
+
+      {remote.notice && (
+        <div className="remote-notice" role="status">{remote.notice}</div>
       )}
 
       {navView === "deals" && (

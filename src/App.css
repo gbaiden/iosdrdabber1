@@ -2873,3 +2873,53 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 /* Settings drawer: link to the homepage (web only) */
 .drawer-home-link { color: var(--muted); font-size: 13px; text-decoration: none; }
 .drawer-home-link:hover { color: #c084fc; }
+
+/* ---- remote control ------------------------------------------------------ */
+/* Shown for a few seconds whenever an API command lands, so nothing reaches
+   the rig without the person holding the phone seeing it. */
+.remote-notice {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 10px);
+  transform: translateX(-50%); z-index: 60; max-width: calc(100% - 32px);
+  padding: 8px 14px; border-radius: 999px;
+  background: var(--raised); border: 1px solid rgba(251,191,36,0.45);
+  color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.35); pointer-events: none;
+  animation: remote-notice-in 0.2s ease-out;
+}
+@keyframes remote-notice-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+
+.remote-warning {
+  padding: 12px 14px; border-radius: 10px;
+  border: 1px solid rgba(248,113,113,0.45); background: rgba(248,113,113,0.08);
+  color: var(--text); font-size: 13px; line-height: 1.45;
+}
+.remote-warning p { margin: 6px 0; }
+.remote-warning ul { margin: 6px 0; padding-left: 18px; }
+.remote-warning li { margin: 3px 0; }
+.remote-warning-title { display: block; color: #fca5a5; font-size: 14px; }
+.remote-ack {
+  display: flex; gap: 8px; align-items: flex-start; margin-top: 10px;
+  font-weight: 600; cursor: pointer;
+}
+.remote-ack input { margin-top: 2px; flex: none; }
+.remote-scopes { margin-top: 8px; }
+.remote-scope-fire.active { background: rgba(248,113,113,0.22); color: #fca5a5; }
+.remote-create-btn { width: 100%; margin-top: 4px; }
+.remote-fresh {
+  margin-bottom: 12px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid rgba(251,191,36,0.45); background: rgba(251,191,36,0.08);
+}
+.remote-fresh-actions { display: flex; gap: 6px; margin-top: 8px; }
+.remote-code {
+  display: block; padding: 8px 10px; border-radius: 6px; background: rgba(0,0,0,0.35);
+  font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; user-select: all;
+}
+.remote-pre { white-space: pre-wrap; margin: 8px 0 0; }
+.remote-key-main { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.remote-key-main .social-friend-name { overflow-wrap: anywhere; }
+.remote-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.remote-key-main .social-friend-name { white-space: normal; text-overflow: clip; }
+.remote-status { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); }
+.remote-status-done { color: #86efac; }
+.remote-status-failed { color: #fca5a5; }
+.remote-status-expired { color: var(--faint); }
