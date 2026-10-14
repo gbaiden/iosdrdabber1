@@ -208,7 +208,7 @@ export default function SocialProfile({
     setError(null);
     try {
       await onRepairStats(slotId);
-      clearSyncState({ keepClaims: true });
+      clearSyncState();
       await loadDevices();
       flash("Stats fixed from your rig.");
     } catch (e) {

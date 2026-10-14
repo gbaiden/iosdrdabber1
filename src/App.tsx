@@ -1132,8 +1132,6 @@ export default function App() {
   }, [rigPrompt, isConnected, state.connectionId]);
 
   const [rigClaiming, setRigClaiming] = useState(false);
-  const [rigClaimError, setRigClaimError] = useState<string | null>(null);
-  useEffect(() => { if (!rigPrompt) setRigClaimError(null); }, [rigPrompt]);
   const answerRigPrompt = useCallback(async (answer: 'yes' | 'no' | 'never') => {
     const rig = rigPrompt;
     if (!rig) return;
@@ -1144,7 +1142,6 @@ export default function App() {
       return;
     }
     setRigClaiming(true);
-    setRigClaimError(null);
     try {
       await devices.claimRig(rig.name, rig.type, rig.serial);
       setRigPrompt(null);
@@ -1158,12 +1155,8 @@ export default function App() {
           stillCurrent: () => bluetoothService.getState().connectionId === rig.connection,
         }).catch(() => {});
       }
-    } catch (e) {
-      // Offline, or the account is at its rig limit. The popup stays so they
-      // can retry, and says why: with no message, a failed Yes looked like
-      // the app asking the same question again.
-      const { formatError } = await import('./services/socialError');
-      setRigClaimError(formatError(e));
+    } catch {
+      // Offline, or the account is at its rig limit. The popup stays so they can retry.
     } finally {
       setRigClaiming(false);
     }
@@ -1679,7 +1672,6 @@ export default function App() {
               <br />
               <span className="rig-prompt-hint">Yes adds its sessions to your stats.</span>
             </p>
-            {rigClaimError && <p className="rig-prompt-error" role="alert">Couldn't add it: {rigClaimError}</p>}
             <button
               className="disclaimer-btn rig-prompt-yes"
               disabled={rigClaiming}
