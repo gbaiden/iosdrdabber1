@@ -783,24 +783,6 @@ export default function App() {
     setShowCleanModal(false);
   }, [stopClean]);
 
-  // Remote control (Social > Profile > Advanced). Off unless switched on for
-  // this device. Every command goes through runRemote, which allows exactly
-  // what the buttons allow right now; these are the same calls they make.
-  const remote = useRemoteControl({
-    socialOn,
-    stealth: stealthFireEnabled,
-    cleaning: cleaningActive,
-    holdDurations,
-    actions: {
-      startHeat, stopHeat, stealthFire, addTime, setProfile, setTemperature,
-      setProfileTemperature, setHeatMode, setProfileMode,
-      setHoldTime: (s: number, p: number) => setHoldTime(s, p),
-      updateHoldDuration,
-      setCustomCurve, setProfileCustomCurve, setLightMode,
-      setBrightness, setHaptic, setAutoShutOff,
-      setStealth: handleToggleStealthFire,
-    },
-  });
 
 
 
@@ -1046,6 +1028,26 @@ export default function App() {
   // Only names that belong to this connection. Anything older is a rig that
   // has since disconnected, or a different rig altogether.
   const shownNames = namesWanted && rigNames?.connection === connectionKey ? rigNames : null;
+
+  // Remote control (Social > Profile > Advanced). Off unless switched on for
+  // this device. Every command goes through runRemote, which allows exactly
+  // what the buttons allow right now; these are the same calls they make.
+  const remote = useRemoteControl({
+    socialOn,
+    stealth: stealthFireEnabled,
+    cleaning: cleaningActive,
+    holdDurations,
+    profileNames: shownNames?.names ?? null,
+    actions: {
+      startHeat, stopHeat, stealthFire, addTime, setProfile, setTemperature,
+      setProfileTemperature, setHeatMode, setProfileMode,
+      setHoldTime: (s: number, p: number) => setHoldTime(s, p),
+      updateHoldDuration,
+      setCustomCurve, setProfileCustomCurve, setLightMode,
+      setBrightness, setHaptic, setAutoShutOff,
+      setStealth: handleToggleStealthFire,
+    },
+  });
 
   // Optimistic: the field shows the new name straight away and only goes back
   // if the account refuses it.

@@ -41,6 +41,7 @@ export interface RemoteContext {
   stealth(): boolean;
   cleaning(): boolean;
   holdDurations(): Record<number, number>;
+  profileNames?(): (string | null)[] | null;
   actions: RemoteActions;
 }
 
@@ -98,10 +99,16 @@ export function checkCurve(raw: unknown): DeviceCurvePoint[] {
 }
 
 /** What the API's /v1/state returns. Nothing that identifies the rig. */
-export function snapshot(s: DeviceState, stealth: boolean, holds: Record<number, number>) {
+export function snapshot(
+  s: DeviceState,
+  stealth: boolean,
+  holds: Record<number, number>,
+  names: (string | null)[] | null = null,
+) {
   const profiles: Record<string, unknown> = {};
   for (let p = 1; p <= 5; p++) {
     profiles[p] = {
+      name: names?.[p - 1] ?? null,
       temp: s.profileTemps[p] ?? null,
       mode: MODE_NAME[s.profileModes[p]] ?? null,
       hold_time: holds[p] ?? s.profileHoldTimes[p] ?? null,
@@ -152,7 +159,7 @@ export async function runRemote(action: string, rawArgs: unknown, ctx: RemoteCon
   }
 
   const active = s.profile;
-  const done = () => snapshot(ctx.state(), ctx.stealth(), ctx.holdDurations());
+  const done = () => snapshot(ctx.state(), ctx.stealth(), ctx.holdDurations(), ctx.profileNames?.() ?? null);
 
   switch (action) {
     // ---- the FIRE button (handleFire) -----------------------------------

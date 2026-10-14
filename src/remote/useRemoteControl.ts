@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { runRemote, snapshot, describe, Refused, type RemoteActions } from "./executor";
 import { readRemoteEnabled, REMOTE_EVENT } from "./enabled";
 import { bluetoothService } from "../services";
+import type { ProfileNames } from "../profileNames";
 
 const PUBLISH_MS = 1000;
 
@@ -10,6 +11,8 @@ interface Options {
   stealth: boolean;
   cleaning: boolean;
   holdDurations: Record<number, number>;
+  /** The names you gave this rig's profiles, when Social has them. */
+  profileNames: ProfileNames | null;
   actions: RemoteActions;
 }
 
@@ -61,6 +64,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         stealth: () => live.current.stealth,
         cleaning: () => live.current.cleaning,
         holdDurations: () => live.current.holdDurations,
+        profileNames: () => live.current.profileNames,
         actions: {
           ...live.current.actions,
           // Look the callbacks up at call time; App's handlers change identity.
@@ -73,7 +77,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
 
       const publish = () => {
         const s = live.current;
-        svc.publishState(true, snapshot(bluetoothService.getState(), s.stealth, s.holdDurations)).catch(() => {});
+        svc.publishState(true, snapshot(bluetoothService.getState(), s.stealth, s.holdDurations, s.profileNames)).catch(() => {});
       };
       publish();
       timer = window.setInterval(publish, PUBLISH_MS);

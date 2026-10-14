@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.skrunk.rigcontrol",
+  "Name": "Skrunk Rig Control",
+  "Version": "0.1.0.0",
+  "Author": "Skrunkle",
+  "Description": "Fire, stop and switch profiles on your Dr Dabber Switch 2 or Switch Go, through Skrunk's Dr Dabber Switch Controller.",
+  "Icon": "imgs/plugin",
+  "Category": "Skrunk Rig Control",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Actions": [
+    {
+      "UUID": "com.skrunk.rigcontrol.rig",
+      "Name": "Rig",
+      "Tooltip": "Temp, status and battery. Press to fire, press again to stop. On a dial, turn to change profile.",
+      "Icon": "imgs/action-rig",
+      "PropertyInspectorPath": "ui/rig.html",
+      "Controllers": [
+        "Keypad",
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/rig-dial.json",
+        "TriggerDescription": {
+          "Push": "Fire / Stop",
+          "Rotate": "Change profile"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/key-rig",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false
+    },
+    {
+      "UUID": "com.skrunk.rigcontrol.profile",
+      "Name": "Profile",
+      "Tooltip": "Shows one profile. Press to switch to it.",
+      "Icon": "imgs/action-profile",
+      "PropertyInspectorPath": "ui/profile.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-profile",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false
+    }
+  ]
+}

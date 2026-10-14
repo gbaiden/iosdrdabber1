@@ -1,0 +1,5 @@
+node_modules/
+dist/
+com.skrunk.rigcontrol.sdPlugin/bin/
+com.skrunk.rigcontrol.sdPlugin/logs/
+*.log

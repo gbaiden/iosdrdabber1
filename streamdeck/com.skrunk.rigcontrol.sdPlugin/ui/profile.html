@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><link rel="stylesheet" href="pi.css"><script src="pi.js"></script></head>
+<body>
+  <div class="row"><label for="profile">Profile</label>
+    <select id="profile">
+      <option value="1">Profile 1</option><option value="2">Profile 2</option><option value="3">Profile 3</option>
+      <option value="4">Profile 4</option><option value="5">Profile 5</option>
+    </select>
+  </div>
+  <div class="row"><label for="apiKey">API key</label><input id="apiKey" type="password" placeholder="skr_..." spellcheck="false" autocomplete="off"><button id="showKey">Show</button></div>
+  <div class="note" id="keyNote"></div>
+  <div class="help">
+    Shows the profile's number, name, mode and temp, and lights up when it's the one in use.
+    <b>Press</b> to switch to it. Locked while the rig is firing.
+  </div>
+  <script>
+    const sel = document.getElementById("profile");
+    window.addEventListener("pi-settings", () => { sel.value = String(pi.settings.profile || "1"); });
+    sel.addEventListener("change", () => pi.setSettings({ ...pi.settings, profile: sel.value }));
+  </script>
+</body>
+</html>
