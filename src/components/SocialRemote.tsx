@@ -269,8 +269,8 @@ export default function SocialRemote() {
           </ul>
         )}
         <p className="social-gate-note">
-          &ldquo;Missed&rdquo; means the app wasn&#39;t listening, so it was dropped
-          rather than run late.
+          Shows the last hour; older commands are deleted. &ldquo;Missed&rdquo; means
+          the app wasn&#39;t listening, so it was dropped rather than run late.
         </p>
       </section>
     </>

@@ -79,7 +79,7 @@ the API.
 - A command not picked up within 6 seconds is marked expired and can never
   run later, so a phone coming back online doesn't replay old commands.
 - The app shows a note at the top for every command it runs.
-- The activity log keeps 14 days.
+- The activity log keeps the last hour. Older commands are deleted every hour.
 
 ## Example
 
