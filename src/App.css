@@ -2923,3 +2923,5 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 .remote-status-done { color: #86efac; }
 .remote-status-failed { color: #fca5a5; }
 .remote-status-expired { color: var(--faint); }
+
+.rig-prompt-error { margin: -4px 0 12px; font-size: 13px; color: #fca5a5; text-align: center; }

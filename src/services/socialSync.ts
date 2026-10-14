@@ -259,8 +259,11 @@ export async function repairStats(
  * Called on sign out, on delete, and when a rig is removed or reset, so the
  * next account (or the next slot) starts clean. Takes the local copies of
  * profile names with it, since those remember which slot they belong to.
+ *
+ * keepClaims: for Fix stats, where the rig is still yours. Forgetting the
+ * "Yes" there made the app ask "is this your rig?" again on the next connect.
  */
-export function clearSyncState(): void {
+export function clearSyncState(opts: { keepClaims?: boolean } = {}): void {
   try {
     for (const type of ["switch2", "switchgo"]) {
       localStorage.removeItem(payloadKey(type));
@@ -268,5 +271,5 @@ export function clearSyncState(): void {
     }
   } catch { /* nothing to do */ }
   clearProfileNameCache();
-  clearClaimedRigs();
+  if (!opts.keepClaims) clearClaimedRigs();
 }
