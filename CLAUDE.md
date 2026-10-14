@@ -476,3 +476,38 @@ Two things worth pulling out:
 
 The `ad`/`ae`/`af` triple is pure red, green, blue in order, which reads as the
 stored light colours rather than anything live. Not currently used here.
+
+---
+
+# Remote control API (branch `remote-control`)
+
+Lets people drive their own rig from scripts, Home Assistant, OBS and Stream
+Deck through the app. Full write-up: project doc `claude/remote-control.md`
+and `docs/remote-api.md`. Public docs page: `site/api-body.html` -> `/api`.
+
+```
+caller --API key--> supabase/functions/rig-api --> remote_commands row
+  --Realtime (+2.5s sweep)--> app: src/remote/useRemoteControl.ts
+  --> runRemote() in src/remote/executor.ts (the button rules) --> rig
+app --remote_publish_state every 1s--> remote_state
+readers --remote_read_state(key)--> remote_state   (database read, not an edge call)
+```
+
+- **Rule:** the API does exactly what the app's buttons allow, nothing more.
+  While firing, set_temperature / set_mode / set_curve / set_hold_time /
+  set_profile are refused for every profile (`HEAT_LOCKED` in executor.ts).
+  Add any new command there, with the same limits and `disabled` condition as
+  its button; refuse with a reason, never clamp.
+- SQL: part31 (tables, RLS, claim within 6s), part32 (prune every 15 min),
+  part33 (`remote_read_state`), part34 (500 calls/account/day).
+- `rig-api` must be deployed with JWT verification off (callers send an API
+  key, not a login).
+- Free plan: 500k edge calls a month. Only commands and GET /v1/state use
+  them; everything that reads state often (overlays, Stream Deck, OBS script,
+  tester, docs' Home Assistant example) uses `remote_read_state` with the
+  public anon key.
+- UI: Social > Profile > Advanced (`src/components/SocialRemote.tsx`), per
+  device switch in `src/remote/enabled.ts` (`switch2_remote_enabled`).
+- Extras: `tools/` (API tester, OBS overlays incl. the cat), `streamdeck/`
+  (Elgato plugin, SDK 2.1.2, needs the createRequire banner in build.mjs),
+  `site/files/obs-rig-control.py`.
