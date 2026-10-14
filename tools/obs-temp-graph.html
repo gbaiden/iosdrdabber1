@@ -32,7 +32,6 @@
     --text: #f2f3f7;
     --muted: rgba(242, 243, 247, 0.55);
     --temp: #c084fc;
-    --target: rgba(255, 255, 255, 0.55);
     --fire: #fb923c;
   }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
@@ -267,7 +266,7 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 function frame(now) {
   const W = cv.width, H = cv.height, d = devicePixelRatio || 1;
   ctx.clearRect(0, 0, W, H);
-  const padL = 6 * d, padR = 46 * d, padT = 10 * d, padB = 8 * d;
+  const padL = 6 * d, padR = 10 * d, padT = 10 * d, padB = 8 * d;
   const pw = W - padL - padR, ph = H - padT - padB;
 
   // Each new point grows in over the time since the one before it (1s while
@@ -286,20 +285,6 @@ function frame(now) {
   yLo += (wantLo - yLo) * 0.06; yHi += (Math.max(wantHi, wantLo + 100) - yHi) * 0.06;
   const X = (t) => padL + pw - ((edge - t) / 1000 / WINDOW) * pw;
   const Y = (v) => padT + ph - ((v - yLo) / (yHi - yLo)) * ph;
-
-  ctx.font = `${11 * d}px Inter, Segoe UI, sans-serif`;
-  ctx.textBaseline = "middle";
-  const stepF = (yHi - yLo) > 300 ? 100 : 50;
-  for (let v = Math.ceil(yLo / stepF) * stepF; v <= yHi; v += stepF) {
-    const y = Y(v);
-    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = d;
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 4 * d; ctx.shadowOffsetY = d;
-    ctx.fillStyle = "rgba(242,243,247,0.75)";
-    ctx.fillText(show(v) + "°", padL + pw + 8 * d, y);
-    ctx.restore();
-  }
 
   if (hist.length) {
     // Points placed at their own time minus one gap, with the newest one
@@ -328,7 +313,6 @@ function frame(now) {
       if (glow) { ctx.shadowColor = glow; ctx.shadowBlur = 10 * d; }
       ctx.stroke(); ctx.restore();
     };
-    line(2, css("--target"), 1.8, [5, 5], "rgba(0,0,0,0.8)");
     line(1, css("--temp"), 3, [], "rgba(0,0,0,0.75)", false);
     line(1, css("--fire"), 3, [], "rgba(0,0,0,0.75)", true);
     const hot = pts[n - 1][3] ? css("--fire") : css("--temp");
