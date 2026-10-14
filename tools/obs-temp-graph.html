@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rig Temp Graph</title>
+<!--
+  Live temp graph for OBS, for Skrunk's Dr Dabber Switch Controller.
+
+  OBS: add a Browser Source, untick "Local file", and paste this as the URL
+  (fix the path to wherever this file is, and use your own key):
+
+    file:///C:/Users/owl65/Documents/drdabber%20app/tools/obs-temp-graph.html?key=skr_yourkey
+
+  Width 520, height 260 is a good start. A Read only key is all it needs.
+
+  Options, added to the URL with &:
+    window=60      seconds of history on the graph (20 to 300)
+    unit=c         show °C instead of °F
+    demo=1         fake session, no key needed, for lining it up in OBS
+
+  It asks the API every 3 seconds. When the rig isn't firing it plots those
+  readings as they are, cooldown and all. While it's firing it also moves one
+  step a second in between, from the countdown, the profile's mode or curve,
+  and how fast the heater can rise (10°F/s) and cool (3°F/s); when a real
+  reading lands, the line eases over to it rather than jumping.
+
+  It hides itself while the rig is disconnected or the app is closed.
+-->
+<style>
+  :root {
+    --line: rgba(255, 255, 255, 0.08);
+    --text: #f2f3f7;
+    --muted: rgba(242, 243, 247, 0.55);
+    --temp: #c084fc;
+    --target: rgba(255, 255, 255, 0.55);
+    --fire: #fb923c;
+  }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body {
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    display: flex; flex-direction: column; justify-content: flex-end;
+    padding: 8px; box-sizing: border-box;
+  }
+  .firing {
+    align-self: flex-start;
+    font-weight: 800; font-size: 22px; letter-spacing: 0.14em; color: var(--fire);
+    text-shadow: 0 1px 3px rgba(0,0,0,0.95), 0 0 12px rgba(0,0,0,0.55), 0 0 18px rgba(251, 146, 60, 0.55);
+    margin: 0 0 6px 4px; height: 28px; line-height: 28px;
+    opacity: 0; transform: translateY(6px);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  .firing.on { opacity: 1; transform: none; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.8; } }
+  .panel {
+    position: relative; flex: 1; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .head { display: flex; align-items: baseline; gap: 12px; padding: 0 4px; }
+  .head, .note { text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 10px rgba(0,0,0,0.6); }
+  .temp { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .temp small { font-size: 18px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+  .meta { color: rgba(242,243,247,0.8); font-size: 14px; font-variant-numeric: tabular-nums; display: flex; gap: 12px; flex-wrap: wrap; }
+  .meta b { color: var(--text); font-weight: 600; }
+  .count { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--fire); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.3s; }
+  .count.on { opacity: 1; }
+  canvas { flex: 1; min-height: 0; width: 100%; display: block; }
+  body { transition: opacity 0.6s ease; }
+  body.gone { opacity: 0; }
+  .note { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 16px; font-size: 14px; color: var(--muted); }
+  .note.show { display: flex; }
+</style>
+</head>
+<body>
+  <div class="firing" id="firing">FIRING</div>
+  <div class="panel" id="panel">
+    <div class="head">
+      <div class="temp" id="temp">--<small id="unit">°F</small></div>
+      <div class="meta">
+        <span id="profile"></span>
+        <span id="target"></span>
+      </div>
+      <div class="count" id="count"></div>
+    </div>
+    <canvas id="c"></canvas>
+    <div class="note" id="note"></div>
+  </div>
+
+<script>
+// ------------------------------------------------------------------ config
+const API = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api";
+const KEY_IN_FILE = "";   // or paste your key here instead of using ?key=
+
+const q = new URLSearchParams(location.search);
+const KEY = (q.get("key") || KEY_IN_FILE).trim();
+const WINDOW = Math.max(20, Math.min(300, Number(q.get("window")) || 60));
+const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
+const DEMO = q.get("demo") === "1";
+const POLL_MS = 3000;
+
+const RISE = 10, FALL = 3;
+const $ = (id) => document.getElementById(id);
+$("unit").textContent = CELSIUS ? "°C" : "°F";
+const show = (f) => CELSIUS ? Math.round((f - 32) * 5 / 9) : Math.round(f);
+
+// ------------------------------------------------------------- the model
+// Mode shapes, same as the app draws them (src/services/curveShapes.ts):
+// every built-in mode moves 1°F a second over the hold time.
+function shapeOf(p) {
+  if (!p || p.temp == null) return null;
+  const T = p.temp, H = Math.max(1, p.hold_time || 30), half = Math.round(H / 2);
+  switch (p.mode) {
+    case "custom":
+      if (p.curve && p.curve.length) return p.curve.map(c => [c.time, c.temp]).sort((a, b) => a[0] - b[0]);
+      return [[0, T], [H, T]];
+    case "ascent":  return [[0, T], [H, T + H]];
+    case "descent": return [[0, T], [H, T - H]];
+    case "hill":    return [[0, T], [half, T + half], [H, T]];
+    case "valley":  return [[0, T], [half, T - half], [H, T]];
+    default:        return [[0, T], [H, T]];
+  }
+}
+function shapeAt(pts, t) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i][0]) {
+      const [t0, f0] = pts[i - 1], [t1, f1] = pts[i];
+      return f0 + (f1 - f0) * (t - t0) / Math.max(1e-6, t1 - t0);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+// What the overlay shows right now.
+const sim = {
+  live: false,         // app online and a rig connected
+  temp: null,          // °F
+  heating: false,
+  countdown: 0,
+  reached: false,      // heat-up done, counting down
+  clock: 0,            // seconds into the hold, for the mode/curve shape
+  shape: null,
+  profile: null, profileData: null, idleTarget: null,
+  fix: 0, fixLeft: 0,  // correction still to spread over the next seconds
+};
+
+function targetNow() {
+  if (!sim.heating || !sim.shape) return sim.idleTarget;
+  return sim.reached ? shapeAt(sim.shape, sim.clock) : sim.shape[0][1];
+}
+
+// One second of a firing rig: temp heads for the target no faster than the
+// heater can move, and the countdown runs once it's up to temp.
+function firingSecond() {
+  const tgt = targetNow();
+  if (tgt != null && sim.temp != null) {
+    const d = tgt - sim.temp;
+    sim.temp += d > 0 ? Math.min(RISE, d * 0.5 + 0.3, d) : Math.max(-FALL, d * 0.5);
+    if (!sim.reached && Math.abs(tgt - sim.temp) <= 6) sim.reached = true;
+  }
+  if (sim.reached) {
+    sim.clock++;
+    sim.countdown = Math.max(0, sim.countdown - 1);
+  }
+}
+
+// Every second while firing: a predicted point. Idle points only come from
+// real readings, every 3 seconds.
+function tick() {
+  if (!sim.live || !sim.heating) return;
+  firingSecond();
+  if (sim.fixLeft > 0) {
+    const part = sim.fix / sim.fixLeft;
+    sim.temp += part; sim.fix -= part; sim.fixLeft--;
+  }
+  push(sim.temp, targetNow(), 1000);
+  paintText();
+}
+
+// A real reading.
+function land(r) {
+  const s = r.state;
+  const live = !!r.online && !!s && !!s.connected && s.temperature > 0;
+  if (!live) { sim.live = false; paintText(); return; }
+  const wasLive = sim.live;
+  sim.live = true;
+
+  sim.profile = s.profile;
+  sim.profileData = (s.profiles || {})[s.profile] || null;
+  sim.shape = shapeOf(sim.profileData);
+  sim.idleTarget = (sim.profileData && sim.profileData.temp) || s.target_temp || null;
+
+  const age = Math.max(0, Math.min(6, (Date.now() - Date.parse(r.updated_at || "")) / 1000)) || 0;
+
+  if (!s.heating) {
+    // Not firing: show exactly what the rig says.
+    sim.heating = false; sim.reached = false; sim.clock = 0; sim.countdown = 0;
+    sim.temp = s.temperature; sim.fix = 0; sim.fixLeft = 0;
+    push(sim.temp, sim.idleTarget, wasLive ? POLL_MS : 0);
+    paintText();
+    return;
+  }
+
+  // Firing.
+  if (!sim.heating || !wasLive) {
+    // Session just started (or we just came back): take the reading as is.
+    sim.heating = true; sim.reached = false; sim.clock = 0;
+    sim.countdown = s.countdown || 0;
+    sim.temp = s.temperature; sim.fix = 0; sim.fixLeft = 0;
+    push(sim.temp, targetNow(), wasLive ? POLL_MS : 0);
+    paintText();
+    return;
+  }
+  // Mid-session: the rig's countdown is the truth. If it jumped up, +10 was
+  // pressed; the shape clock carries on where it was.
+  const rc = Math.max(0, (s.countdown || 0) - (sim.reached ? Math.round(age) : 0));
+  if (!sim.reached && s.countdown < (sim.countdown || s.countdown)) sim.reached = true;
+  sim.countdown = rc;
+  // Where the temp should be now, given the reading is `age` seconds old.
+  let realNow = s.temperature;
+  const tgt = targetNow();
+  for (let i = 0; i < Math.round(age) && tgt != null; i++) {
+    const d = tgt - realNow;
+    realNow += d > 0 ? Math.min(RISE, d * 0.5 + 0.3, d) : Math.max(-FALL, d * 0.5);
+  }
+  if (Math.abs(realNow - sim.temp) > 60) { sim.temp = realNow; sim.fix = 0; sim.fixLeft = 0; }
+  else { sim.fix = realNow - sim.temp; sim.fixLeft = 3; }
+  paintText();
+}
+
+// ------------------------------------------------------------------ api
+async function poll() {
+  if (DEMO) return;
+  if (!KEY) { note("Add your key to the URL: obs-temp-graph.html?key=skr_..."); return; }
+  try {
+    const r = await fetch(API + "/v1/state", { headers: { Authorization: "Bearer " + KEY }, cache: "no-store" });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) { note("That key doesn't work. Check it in the app (Social > Profile > Advanced)."); return; }
+    if (!r.ok) { note(data.message || ("API error " + r.status)); return; }
+    note("");
+    land(data);
+  } catch {
+    sim.live = false; paintText();
+  }
+}
+
+// ------------------------------------------------------------- history
+// [time, temp, target, ms since the previous point, firing]
+const hist = [];
+function push(temp, target, gap) {
+  const now = performance.now();
+  hist.push([now, temp, target, gap || 1, sim.heating]);
+  const cut = now - (WINDOW + 6) * 1000;
+  while (hist.length > 2 && hist[1][0] < cut) hist.shift();
+}
+
+// ------------------------------------------------------------- drawing
+const cv = $("c"), ctx = cv.getContext("2d");
+let yLo = 50, yHi = 500, lag = POLL_MS;
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.max(1, Math.round(r.width * d)); cv.height = Math.max(1, Math.round(r.height * d));
+}
+addEventListener("resize", resize);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function frame(now) {
+  const W = cv.width, H = cv.height, d = devicePixelRatio || 1;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 6 * d, padR = 46 * d, padT = 10 * d, padB = 8 * d;
+  const pw = W - padL - padR, ph = H - padT - padB;
+
+  // Each new point grows in over the time since the one before it (1s while
+  // firing, 3s otherwise), so the line is always moving, never jumping. The
+  // right edge follows that growing tip.
+  const last = hist[hist.length - 1];
+  const gap = last ? last[3] : POLL_MS;
+  lag += (gap - lag) * 0.04;
+  const f = last ? Math.min(1, (now - last[0]) / gap) : 1;
+  const edge = now - lag;
+
+  let lo = Infinity, hi = -Infinity;
+  for (const [t, a, b] of hist) if (t > edge - WINDOW * 1000 - gap) { lo = Math.min(lo, a, b ?? a); hi = Math.max(hi, a, b ?? a); }
+  if (!isFinite(lo)) { lo = 60; hi = 450; }
+  const wantLo = Math.floor((lo - 20) / 50) * 50, wantHi = Math.ceil((hi + 20) / 50) * 50;
+  yLo += (wantLo - yLo) * 0.06; yHi += (Math.max(wantHi, wantLo + 100) - yHi) * 0.06;
+  const X = (t) => padL + pw - ((edge - t) / 1000 / WINDOW) * pw;
+  const Y = (v) => padT + ph - ((v - yLo) / (yHi - yLo)) * ph;
+
+  ctx.font = `${11 * d}px Inter, Segoe UI, sans-serif`;
+  ctx.textBaseline = "middle";
+  const stepF = (yHi - yLo) > 300 ? 100 : 50;
+  for (let v = Math.ceil(yLo / stepF) * stepF; v <= yHi; v += stepF) {
+    const y = Y(v);
+    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = d;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 4 * d; ctx.shadowOffsetY = d;
+    ctx.fillStyle = "rgba(242,243,247,0.75)";
+    ctx.fillText(show(v) + "°", padL + pw + 8 * d, y);
+    ctx.restore();
+  }
+
+  if (hist.length) {
+    // Points placed at their own time minus one gap, with the newest one
+    // drawn part way: the tip lands on the real value just as the next
+    // reading is due.
+    const pts = hist.map((p) => [p[0] - p[3], p[1], p[2], p[4]]);
+    const n = pts.length;
+    if (n > 1) {
+      const a = pts[n - 2], b = pts[n - 1];
+      pts[n - 1] = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, b[2] == null ? null : (a[2] ?? b[2]) + (b[2] - (a[2] ?? b[2])) * f, b[3]];
+    }
+    // which: null = every point, true/false = only segments ending on a
+    // point with that firing state (so idle reads purple, firing orange).
+    const line = (idx, style, width, dash, glow, which = null) => {
+      ctx.save(); ctx.beginPath();
+      let on = false;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p[idx] == null) { on = false; continue; }
+        if (which !== null && p[3] !== which && !(i + 1 < pts.length && pts[i + 1][3] === which)) { on = false; continue; }
+        const x = X(p[0]), y = Y(p[idx]);
+        on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true;
+      }
+      ctx.setLineDash(dash.map((v) => v * d));
+      ctx.lineWidth = width * d; ctx.strokeStyle = style; ctx.lineJoin = "round"; ctx.lineCap = "round";
+      if (glow) { ctx.shadowColor = glow; ctx.shadowBlur = 10 * d; }
+      ctx.stroke(); ctx.restore();
+    };
+    line(2, css("--target"), 1.8, [5, 5], "rgba(0,0,0,0.8)");
+    line(1, css("--temp"), 3, [], "rgba(0,0,0,0.75)", false);
+    line(1, css("--fire"), 3, [], "rgba(0,0,0,0.75)", true);
+    const hot = pts[n - 1][3] ? css("--fire") : css("--temp");
+    const tip = pts[n - 1];
+    ctx.beginPath(); ctx.fillStyle = hot; ctx.arc(X(tip[0]), Y(tip[1]), 4 * d, 0, Math.PI * 2); ctx.fill();
+    shown = tip[1];
+  }
+  $("temp").firstChild.nodeValue = sim.live && shown != null ? show(shown) : "--";
+  requestAnimationFrame(frame);
+}
+let shown = null;
+
+// ------------------------------------------------------------- text
+function note(msg) {
+  $("note").textContent = msg; $("note").classList.toggle("show", !!msg);
+  paintText();
+}
+function paintText() {
+  // Gone when the rig or the app is: nothing on stream. A setup problem
+  // (no key, bad key) stays visible so it can be fixed.
+  const problem = $("note").classList.contains("show");
+  document.body.classList.toggle("gone", !sim.live && !problem);
+  $("firing").classList.toggle("on", sim.live && sim.heating);
+  $("count").classList.toggle("on", sim.live && sim.heating && sim.reached);
+  $("count").textContent = sim.countdown + "s";
+  const p = sim.profileData;
+  const mode = p && p.mode ? p.mode[0].toUpperCase() + p.mode.slice(1) : "";
+  $("profile").innerHTML = sim.profile ? `<b>P${sim.profile}</b> ${mode}` : "";
+  const tgt = targetNow();
+  $("target").innerHTML = sim.live && tgt != null ? `${sim.heating ? "Target" : "Set"} <b>${show(tgt)}°</b>` : "";
+}
+
+// ------------------------------------------------------------- demo
+// A pretend rig: a Hill session, cooling back to room temp, then a short
+// disconnect, on a loop. Readings every 3 seconds like the real thing.
+if (DEMO) {
+  const fake = { temp: 72, heating: false, countdown: 0, reached: false, t: 0, set: 450, hold: 40, mode: "hill" };
+  let clock = 0;
+  setInterval(() => {
+    clock++;
+    const shape = shapeOf({ temp: fake.set, mode: fake.mode, hold_time: fake.hold });
+    if (!fake.heating && clock % 150 === 6) { fake.heating = true; fake.countdown = fake.hold; fake.reached = false; fake.t = 0; }
+    if (fake.heating) {
+      const tgt = fake.reached ? shapeAt(shape, fake.t) : fake.set;
+      const dd = tgt - fake.temp;
+      fake.temp += dd > 0 ? Math.min(11, dd * 0.45 + 0.5) : Math.max(-3, dd * 0.5);
+      if (!fake.reached && Math.abs(fake.set - fake.temp) < 5) fake.reached = true;
+      if (fake.reached) { fake.t++; if (--fake.countdown <= 0) fake.heating = false; }
+    } else fake.temp -= Math.min(3, Math.max(0, (fake.temp - 72) * 0.025));
+    fake.temp += (Math.random() - 0.5) * 1.5;
+  }, 1000);
+  setInterval(() => {
+    const off = clock % 150 > 140;
+    land({
+      online: true, updated_at: new Date(Date.now() - 1500).toISOString(),
+      state: { connected: !off, temperature: Math.round(fake.temp), target_temp: fake.set, heating: fake.heating,
+        countdown: fake.countdown, profile: 1,
+        profiles: { 1: { temp: fake.set, mode: fake.mode, hold_time: fake.hold, curve: null } } },
+    });
+  }, POLL_MS);
+}
+
+// ------------------------------------------------------------- go
+resize();
+poll();
+setInterval(poll, POLL_MS);
+setInterval(tick, 1000);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
