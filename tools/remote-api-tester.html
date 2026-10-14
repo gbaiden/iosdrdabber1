@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rig API Tester</title>
+<!--
+  Remote control API tester for Skrunk's Dr Dabber Switch Controller.
+  Open this file straight from disk (double click). Your key stays in this
+  page's memory only; nothing is saved unless you tick "Remember key here".
+-->
+<style>
+:root{
+  --bg:#0d0f14;--surface:#151821;--raised:#1d2130;--line:#2a2f40;--text:#e8eaf0;--muted:#9aa1b5;--faint:#6b7287;
+  --accent:#a855f7;--accent-2:#c084fc;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--fire:#f97316;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#f5f6fa;--surface:#fff;--raised:#eef0f6;--line:#dde0ea;--text:#151821;--muted:#5b6275;--faint:#8b91a3;--accent-2:#7e22ce;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Inter,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 2px}
+.sub{color:var(--muted);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.card h2 .tag{font-size:10px;padding:1px 6px;border-radius:5px;background:var(--raised);color:var(--muted);letter-spacing:0}
+.card h2 .tag.fire{color:var(--fire)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.row:last-child{margin-bottom:0}
+label.l{color:var(--muted);font-size:12px;min-width:64px}
+input[type=text],input[type=password],input[type=number],select,textarea{
+  background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;min-width:0}
+input[type=number]{width:84px}
+textarea{width:100%;font-family:var(--mono);font-size:12px;min-height:110px;resize:vertical}
+.grow{flex:1}
+button{background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.fire{background:var(--fire);border-color:var(--fire);color:#fff}
+button.stop{background:var(--bad);border-color:var(--bad);color:#fff}
+button.sel{outline:2px solid var(--accent-2);outline-offset:1px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{padding:6px 10px;font-weight:500}
+.hint{color:var(--faint);font-size:12px;margin:6px 0 0}
+.status{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--faint)}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dot.off{background:var(--bad)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+@media (max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--raised);border-radius:8px;padding:8px 10px}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.heating b{color:var(--fire)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--faint);font-weight:600}
+tr.active td{color:var(--accent-2);font-weight:600}
+pre{margin:0;font:12px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+details summary{cursor:pointer;color:var(--muted);font-size:12px;margin-top:8px}
+#log{display:flex;flex-direction:column;gap:6px;max-height:520px;overflow:auto}
+.entry{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--raised)}
+.entry .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.code{font-family:var(--mono);font-weight:700;padding:1px 6px;border-radius:5px;font-size:12px}
+.c2{background:rgba(74,222,128,.15);color:var(--ok)}
+.c4{background:rgba(251,191,36,.15);color:var(--warn)}
+.c5,.c0{background:rgba(248,113,113,.15);color:var(--bad)}
+.entry .what{font-weight:600}
+.entry .ms{color:var(--faint);font-size:12px;margin-left:auto}
+.entry .msg{margin-top:4px;color:var(--muted)}
+.pass{color:var(--ok);font-weight:700}.fail{color:var(--bad);font-weight:700}
+.wide{grid-column:1/-1}
+.warnbox{border:1px solid rgba(248,113,113,.45);background:rgba(248,113,113,.08);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Rig API Tester</h1>
+  <p class="sub">Every remote control call, one button each. The app has to be open, connected, with remote control on.</p>
+
+  <div class="warnbox"><b>This can fire your rig.</b> Only press Start with the rig in front of you. Your key lives in this tab only unless you tick Remember.</div>
+
+  <div class="grid">
+    <!-- connection -->
+    <section class="card wide">
+      <h2>Connection</h2>
+      <div class="row">
+        <label class="l" for="base">Address</label>
+        <input id="base" type="text" class="grow" value="https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api">
+      </div>
+      <div class="row">
+        <label class="l" for="key">API key</label>
+        <input id="key" type="password" class="grow" placeholder="skr_..." autocomplete="off" spellcheck="false">
+        <button id="showKey" type="button">Show</button>
+        <label><input type="checkbox" id="remember"> Remember key here</label>
+      </div>
+      <div class="row">
+        <button id="btnOpenapi">1. Is the API deployed?</button>
+        <button id="btnState" class="primary">2. Get state</button>
+        <label><input type="checkbox" id="auto"> Refresh state every 2s</label>
+        <span id="online" class="status"><span class="dot"></span>unknown</span>
+      </div>
+    </section>
+
+    <!-- state -->
+    <section class="card">
+      <h2>Live state</h2>
+      <div class="stats">
+        <div class="stat" id="sTemp"><span>Temp</span><b>–</b></div>
+        <div class="stat"><span>Target</span><b id="sTarget">–</b></div>
+        <div class="stat" id="sHeat"><span>Heating</span><b>–</b></div>
+        <div class="stat"><span>Battery</span><b id="sBatt">–</b></div>
+      </div>
+      <div class="row" style="color:var(--muted);font-size:12px" id="sLine">No state yet.</div>
+      <table id="profTable"><thead><tr><th>#</th><th>Temp</th><th>Mode</th><th>Hold</th><th>Curve</th></tr></thead><tbody></tbody></table>
+      <details><summary>Raw JSON</summary><pre id="rawState">{}</pre></details>
+    </section>
+
+    <!-- session -->
+    <section class="card">
+      <h2>Session <span class="tag fire">fire key</span></h2>
+      <div class="row">
+        <button class="fire" data-cmd="start">Start</button>
+        <button data-cmd="add_time">+10s</button>
+        <button class="stop" data-cmd="stop">Stop</button>
+      </div>
+      <p class="hint">Start and +10 need a Settings + Fire key. Stop works with Settings too. There's a 5s gap between starts.</p>
+
+      <h2 style="margin-top:16px">Profile</h2>
+      <div class="seg" id="profileBtns"></div>
+    </section>
+
+    <!-- temp / mode / hold -->
+    <section class="card">
+      <h2>Temperature, mode, hold</h2>
+      <div class="row">
+        <label class="l">Temp °F</label>
+        <input id="temp" type="number" min="300" max="650" value="420">
+        <select id="tempProf"><option value="">active profile</option></select>
+        <button id="btnTemp">Set temp</button>
+      </div>
+      <div class="row">
+        <label class="l">Mode</label>
+        <select id="modeProf"><option value="">active profile</option></select>
+      </div>
+      <div class="seg" id="modeBtns" style="margin-bottom:8px"></div>
+      <div class="row">
+        <label class="l">Hold s</label>
+        <input id="hold" type="number" min="15" max="90" value="30">
+        <select id="holdProf"><option value="">active profile</option></select>
+        <button id="btnHold">Set hold</button>
+      </div>
+      <p class="hint">All of these are refused while the rig is firing, on every profile.</p>
+    </section>
+
+    <!-- curve -->
+    <section class="card">
+      <h2>Custom curve</h2>
+      <div class="row">
+        <select id="curvePreset" class="grow">
+          <option value="ok">Gentle ramp (valid)</option>
+          <option value="hot">Hot start, slow drop (valid)</option>
+          <option value="steep">Too steep, 20°F/s (should be refused)</option>
+          <option value="drop">Cools too fast (should be refused)</option>
+        </select>
+        <select id="curveProf"><option value="">active profile</option></select>
+      </div>
+      <textarea id="curve" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px"><button id="btnCurve">Send curve</button></div>
+      <p class="hint">2 to 6 points. First at time 0, times in seconds on the session clock. Rise up to 10°F/s, fall up to 3°F/s.</p>
+    </section>
+
+    <!-- lights & settings -->
+    <section class="card">
+      <h2>Lights &amp; settings</h2>
+      <div class="row">
+        <label class="l">Light</label>
+        <select id="light" class="grow"></select>
+        <button id="btnLight">Set light</button>
+      </div>
+      <div class="row">
+        <label class="l">Brightness</label>
+        <input id="bright" type="range" min="0" max="100" value="60" class="grow">
+        <span id="brightVal" style="width:38px">60%</span>
+        <button id="btnBright">Set</button>
+      </div>
+      <div class="row">
+        <label class="l">Auto off</label>
+        <input id="autooff" type="number" min="0" max="60" value="15"> min
+        <button id="btnAutoOff">Set</button>
+      </div>
+      <div class="row">
+        <label class="l">Haptics</label>
+        <button data-cmd="set_haptic" data-args='{"enabled":true}'>On</button>
+        <button data-cmd="set_haptic" data-args='{"enabled":false}'>Off</button>
+      </div>
+      <div class="row">
+        <label class="l">Stealth</label>
+        <button data-cmd="set_stealth" data-args='{"enabled":true}'>On</button>
+        <button data-cmd="set_stealth" data-args='{"enabled":false}'>Off</button>
+      </div>
+      <p class="hint">Brightness is refused while Advanced Stealth is on, same as the app.</p>
+    </section>
+
+    <!-- safety -->
+    <section class="card">
+      <h2>Safety checks</h2>
+      <p class="hint" style="margin:0 0 8px">Sends things that should all be refused, and checks they are. Nothing here fires the rig or changes a setting.</p>
+      <div class="row"><button id="btnSafety" class="primary">Run safety checks</button></div>
+      <div id="safety"></div>
+
+      <h2 style="margin-top:16px">Look up a command</h2>
+      <div class="row">
+        <input id="cmdId" type="text" class="grow" placeholder="command id from the log">
+        <button id="btnLookup">Look up</button>
+      </div>
+    </section>
+
+    <!-- log -->
+    <section class="card wide">
+      <h2>Log <button id="btnClear" style="margin-left:auto;padding:3px 10px;font-size:12px">Clear</button></h2>
+      <div id="log"><p class="hint">Responses show up here.</p></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const MODES = ["steady","ascent","descent","valley","hill","custom"];
+const LIGHTS = ["Stealth","Purple","Blue","Cyan","Green","Yellow","Orange","Red","Pink",
+  "Cali Sunset","Purple Haze","Northern Lights","Vegas Nights","Blue Dream","Strawberry Cough","Florida Groves",
+  "Lime Light","Blue Cheese","Golden Goat","Grape Ape","Miami Vice","Purple Urkle",
+  "Candy Corn","Redrum","Skull & Bones","Witches Brew","Jack-O-Lantern"];
+const PRESETS = {
+  ok:    [{temp:400,time:0},{temp:450,time:10},{temp:460,time:40},{temp:440,time:60}],
+  hot:   [{temp:520,time:0},{temp:500,time:10},{temp:470,time:25},{temp:460,time:45}],
+  steep: [{temp:400,time:0},{temp:500,time:5}],
+  drop:  [{temp:500,time:0},{temp:450,time:5}],
+};
+
+// ---- setup -----------------------------------------------------------------
+try { const k = localStorage.getItem("rigtester_key"); if (k) { $("#key").value = k; $("#remember").checked = true; } } catch {}
+try { const b = localStorage.getItem("rigtester_base"); if (b) $("#base").value = b; } catch {}
+$("#remember").onchange = saveKey; $("#key").oninput = saveKey;
+$("#base").oninput = () => { try { localStorage.setItem("rigtester_base", $("#base").value.trim()); } catch {} };
+function saveKey(){ try { if ($("#remember").checked) localStorage.setItem("rigtester_key", $("#key").value.trim()); else localStorage.removeItem("rigtester_key"); } catch {} }
+$("#showKey").onclick = () => { const k = $("#key"); k.type = k.type === "password" ? "text" : "password"; $("#showKey").textContent = k.type === "password" ? "Show" : "Hide"; };
+
+for (const sel of ["#tempProf","#modeProf","#holdProf","#curveProf"]) for (let p=1;p<=5;p++) $(sel).insertAdjacentHTML("beforeend", `<option value="${p}">profile ${p}</option>`);
+for (let p=1;p<=5;p++) { const b = document.createElement("button"); b.textContent = p; b.dataset.p = p; b.onclick = () => cmd("set_profile", {profile:p}); $("#profileBtns").append(b); }
+for (const m of MODES) { const b = document.createElement("button"); b.textContent = m[0].toUpperCase()+m.slice(1); b.dataset.m = m;
+  b.onclick = () => cmd("set_mode", withProf({mode:m}, "#modeProf")); $("#modeBtns").append(b); }
+for (const l of LIGHTS) $("#light").insertAdjacentHTML("beforeend", `<option>${l}</option>`);
+$("#light").value = "Grape Ape";
+const setPreset = () => { $("#curve").value = JSON.stringify(PRESETS[$("#curvePreset").value], null, 1).replace(/\n\s*(?=[}"t])/g, " ").replace(/\{ /g,"{"); };
+$("#curvePreset").onchange = setPreset; setPreset();
+$("#bright").oninput = () => $("#brightVal").textContent = $("#bright").value + "%";
+
+function withProf(args, sel){ const v = $(sel).value; if (v) args.profile = Number(v); return args; }
+
+document.querySelectorAll("[data-cmd]").forEach(b => b.onclick = () => cmd(b.dataset.cmd, b.dataset.args ? JSON.parse(b.dataset.args) : {}));
+$("#btnTemp").onclick = () => cmd("set_temperature", withProf({temp:Number($("#temp").value)}, "#tempProf"));
+$("#btnHold").onclick = () => cmd("set_hold_time", withProf({seconds:Number($("#hold").value)}, "#holdProf"));
+$("#btnCurve").onclick = () => { let pts; try { pts = JSON.parse($("#curve").value); } catch { return note("Curve isn't valid JSON.", 0); } cmd("set_curve", withProf({points:pts}, "#curveProf")); };
+$("#btnLight").onclick = () => cmd("set_light_mode", {mode:$("#light").value});
+$("#btnBright").onclick = () => cmd("set_brightness", {value:Number($("#bright").value)});
+$("#btnAutoOff").onclick = () => cmd("set_auto_off", {minutes:Number($("#autooff").value)});
+$("#btnState").onclick = () => getState(true);
+$("#btnOpenapi").onclick = openapi;
+$("#btnLookup").onclick = async () => { const id = $("#cmdId").value.trim(); if (!id) return; await call("GET", "/v1/commands/" + encodeURIComponent(id), null, "look up " + id.slice(0,8)); };
+$("#btnClear").onclick = () => $("#log").innerHTML = "";
+$("#btnSafety").onclick = safety;
+let autoTimer = null;
+$("#auto").onchange = () => { clearInterval(autoTimer); if ($("#auto").checked) { getState(false); autoTimer = setInterval(() => getState(false), 2000); } };
+
+// ---- http ------------------------------------------------------------------
+async function call(method, path, body, label, {log = true, key} = {}) {
+  const base = $("#base").value.trim().replace(/\/$/, "");
+  const k = key ?? $("#key").value.trim();
+  const headers = {};
+  if (k) headers.Authorization = "Bearer " + k;
+  if (body) headers["Content-Type"] = "application/json";
+  const t0 = performance.now();
+  let status = 0, data = null, text = "";
+  try {
+    const r = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    status = r.status; text = await r.text();
+    try { data = JSON.parse(text); } catch { data = text; }
+  } catch (e) { data = { error: "network", message: String(e.message || e) + " (is the function deployed? is the address right?)" }; }
+  const ms = Math.round(performance.now() - t0);
+  if (log) addLog(label, status, ms, data, body);
+  return { status, data, ms };
+}
+
+async function cmd(action, args) {
+  if (action === "start" && !confirm("Start a session on the rig? Only do this with it in front of you.")) return;
+  const r = await call("POST", "/v1/command", { action, args }, action);
+  if (r.data && r.data.result && typeof r.data.result === "object") showState({ online: true, state: r.data.result, updated_at: new Date().toISOString() });
+  else getState(false);
+  return r;
+}
+
+async function getState(log) {
+  const r = await call("GET", "/v1/state", null, "state", { log });
+  if (r.status === 200 && r.data) showState(r.data);
+  else setOnline(null, r.status ? `HTTP ${r.status}` : "can't reach");
+}
+
+async function openapi() {
+  const r = await call("GET", "/v1/openapi.json", null, "openapi", { log: false });
+  if (r.status === 200 && r.data && r.data.openapi) {
+    note(`Deployed. ${Object.keys(r.data["x-actions"] || {}).length} actions available.`, 200, r.ms, r.data["x-actions"]);
+  } else note(r.status ? `Not deployed, or the address is wrong (HTTP ${r.status}). Run: supabase functions deploy rig-api --no-verify-jwt` : "Couldn't reach it at all. Check the address.", r.status, r.ms, r.data);
+}
+
+// ---- state view ------------------------------------------------------------
+function setOnline(on, text) {
+  const d = $("#online .dot"); d.className = "dot" + (on === true ? " on" : on === false ? " off" : "");
+  $("#online").lastChild.textContent = " " + text;
+}
+function showState(d) {
+  $("#rawState").textContent = JSON.stringify(d, null, 2);
+  if (!d.online) { setOnline(false, d.remote_enabled ? "app stopped reporting" : "offline (app closed or remote off)"); return; }
+  const s = d.state || {};
+  setOnline(s.connected ? true : false, s.connected ? `online · ${s.rig || "rig"} connected` : "app online, no rig connected");
+  const t = (v) => v == null ? "–" : v + "°F";
+  $("#sTemp b").textContent = t(s.temperature);
+  $("#sTarget").textContent = t(s.target_temp);
+  $("#sHeat b").textContent = s.heating ? `${s.countdown}s` : "No";
+  $("#sHeat").classList.toggle("heating", !!s.heating);
+  $("#sBatt").textContent = s.battery == null ? "–" : s.battery + "%" + (s.charging ? " ⚡" : "");
+  $("#sLine").textContent = [`profile ${s.profile}`, s.mode, `light ${s.light_mode}`,
+    s.stealth ? "stealth on" : `brightness ${s.brightness}%`, `haptics ${s.haptic ? "on" : "off"}`,
+    `auto off ${s.auto_off}m`, s.heating ? (s.can_add_time ? "+10 available" : "+10 not available") : null].filter(Boolean).join(" · ");
+  const tb = $("#profTable tbody"); tb.innerHTML = "";
+  for (let p=1;p<=5;p++) {
+    const pr = (s.profiles || {})[p] || {};
+    const curve = pr.curve && pr.curve.length ? pr.curve.map(c => `${c.temp}@${c.time}s`).join(" ") : "";
+    tb.insertAdjacentHTML("beforeend", `<tr class="${p === s.profile ? "active" : ""}"><td>${p}</td><td>${t(pr.temp)}</td><td>${pr.mode ?? "–"}</td><td>${pr.hold_time != null ? pr.hold_time + "s" : "–"}</td><td>${curve}</td></tr>`);
+  }
+  document.querySelectorAll("#profileBtns button").forEach(b => b.classList.toggle("sel", Number(b.dataset.p) === s.profile));
+  document.querySelectorAll("#modeBtns button").forEach(b => b.classList.toggle("sel", b.dataset.m === s.mode));
+}
+
+// ---- log -------------------------------------------------------------------
+const esc = (s) => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function addLog(label, status, ms, data, body) {
+  const cls = status >= 500 || status === 0 ? "c5" : status >= 400 ? "c4" : "c2";
+  let msg = "";
+  if (data && typeof data === "object") {
+    if (data.message) msg = data.message;
+    else if (data.status === "failed") msg = "Refused: " + data.error;
+    else if (data.status) msg = data.status + (data.result && data.result.already ? " (already)" : "") + (data.id ? ` · id ${data.id}` : "");
+    else if ("online" in data) msg = data.online ? "online" : "offline";
+  }
+  const el = document.createElement("div"); el.className = "entry";
+  el.innerHTML = `<div class="top"><span class="code ${cls}">${status || "ERR"}</span><span class="what">${esc(label)}</span>`
+    + (body && body.args && Object.keys(body.args).length ? `<span style="font-family:var(--mono);font-size:12px;color:var(--muted)">${esc(JSON.stringify(body.args))}</span>` : "")
+    + `<span class="ms">${ms} ms · ${new Date().toLocaleTimeString()}</span></div>`
+    + (msg ? `<div class="msg">${esc(msg)}</div>` : "")
+    + `<details><summary>response</summary><pre>${esc(JSON.stringify(data, null, 2))}</pre></details>`;
+  if (data && data.id) el.querySelector(".what").title = data.id;
+  const log = $("#log"); if (log.firstElementChild && log.firstElementChild.tagName === "P") log.innerHTML = "";
+  log.prepend(el);
+}
+function note(text, status, ms = 0, data) { addLog(text, status, ms, data ?? {}, null); }
+
+// ---- safety ----------------------------------------------------------------
+async function safety() {
+  const out = $("#safety"); out.innerHTML = "";
+  const tests = [
+    ["no key → 401", () => call("GET", "/v1/state", null, "", { log:false, key:"" }), r => r.status === 401],
+    ["fake key → 401", () => call("GET", "/v1/state", null, "", { log:false, key:"skr_thisisnotarealkeyatall1234" }), r => r.status === 401],
+    ["unknown action → 400", () => call("POST", "/v1/command", { action:"self_destruct" }, "", { log:false }), r => r.status === 400],
+    ["temp 900°F → 400", () => call("POST", "/v1/command", { action:"set_temperature", args:{temp:900} }, "", { log:false }), r => r.status === 400],
+    ["temp 100°F → 400", () => call("POST", "/v1/command", { action:"set_temperature", args:{temp:100} }, "", { log:false }), r => r.status === 400],
+    ["hold 200s → 400", () => call("POST", "/v1/command", { action:"set_hold_time", args:{seconds:200} }, "", { log:false }), r => r.status === 400],
+    ["brightness 150 → 400", () => call("POST", "/v1/command", { action:"set_brightness", args:{value:150} }, "", { log:false }), r => r.status === 400],
+    ["7 curve points → 400", () => call("POST", "/v1/command", { action:"set_curve", args:{points:Array.from({length:7},(_, i)=>({temp:400,time:i*5}))} }, "", { log:false }), r => r.status === 400],
+    ["curve 20°F/s → refused by the app", () => call("POST", "/v1/command", { action:"set_curve", args:{points:PRESETS.steep} }, "", { log:false }), r => r.status === 422 || r.status === 409],
+    ["made up light → refused by the app", () => call("POST", "/v1/command", { action:"set_light_mode", args:{mode:"Disco Inferno"} }, "", { log:false }), r => r.status === 422 || r.status === 409],
+  ];
+  let pass = 0;
+  for (const [name, run, ok] of tests) {
+    const r = await run(); const good = ok(r); if (good) pass++;
+    const why = r.data && (r.data.message || r.data.error) ? ` <span style="color:var(--faint)">${esc(r.data.message || r.data.error)}</span>` : "";
+    out.insertAdjacentHTML("beforeend", `<div style="font-size:12px;margin:3px 0"><span class="${good ? "pass" : "fail"}">${good ? "PASS" : "FAIL"}</span> ${esc(name)} <span style="color:var(--muted)">(got ${r.status || "no response"})</span>${why}</div>`);
+  }
+  out.insertAdjacentHTML("afterbegin", `<p style="margin:0 0 6px;font-weight:700">${pass} / ${tests.length} passed</p>`);
+  if (tests.slice(8).some(() => true)) out.insertAdjacentHTML("beforeend", `<p class="hint">The last two need the app online (409 means it wasn't, which still counts as refused).</p>`);
+}
+</script>
+</body>
+</html>
