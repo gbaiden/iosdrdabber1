@@ -232,7 +232,7 @@ export default function SocialRemote() {
           <code className="remote-code">{base}</code>
           <p className="social-gate-note">
             <code>GET /v1/state</code> for the rig&#39;s state, <code>POST /v1/command</code> to
-            send one. The full list of commands is at <code>/v1/openapi.json</code>.
+            send one. Full docs, examples and an OBS script are at <strong>switch.skrunk.org/api</strong>.
           </p>
           <pre className="remote-code remote-pre">{example}</pre>
         </section>

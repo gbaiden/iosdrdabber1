@@ -3,13 +3,17 @@
 Options -MultiViews
 DirectoryIndex index.html
 
-# The changelog lives at /changelog. The file is changelog.html; the old
-# address still works and is sent to the new one.
+# The changelog lives at /changelog and the API docs at /api. The files are
+# changelog.html and api.html; the .html addresses still work and are sent on.
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteCond %{THE_REQUEST} \s/changelog\.html[\s?]
   RewriteRule ^changelog\.html$ /changelog [R=301,L]
   RewriteRule ^changelog/?$ changelog.html [L]
+  # Remote control API docs, same idea.
+  RewriteCond %{THE_REQUEST} \s/api\.html[\s?]
+  RewriteRule ^api\.html$ /api [R=301,L]
+  RewriteRule ^api/?$ api.html [L]
 </IfModule>
 
 <IfModule mod_headers.c>

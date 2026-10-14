@@ -21,7 +21,7 @@ const SITE = join(ROOT, "site");
 const ORIGIN = "https://switch.skrunk.org";
 
 // Files in site/ that are templates or sources, not served as they are.
-const NOT_COPIED = new Set(["index.html", "faq.json"]);
+const NOT_COPIED = new Set(["index.html", "faq.json", "api-body.html"]);
 // Shared with the app's public/ folder; the homepage needs them at the root too.
 const FROM_PUBLIC = ["pfp.webp", "og-image.png", "og-banner.jpg"];
 
@@ -159,6 +159,58 @@ ${markdown(md)}
 `;
 }
 
+/** The remote control API docs, at /api. Body is hand-written HTML in
+ *  site/api-body.html; this wraps it in the homepage's head and styles. */
+function apiPage(indexHtml) {
+  const body = readFileSync(join(SITE, "api-body.html"), "utf-8");
+  const head = indexHtml.slice(0, indexHtml.indexOf('<link rel="preload"'));
+  const style = indexHtml.match(/<style>[\s\S]*?<\/style>/)[0];
+  return `${head
+    .replace(/<title>.*<\/title>/, "<title>Remote control API: Skrunk's Dr Dabber Switch Controller</title>")
+    .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${ORIGIN}/api">`)
+    .replace(/<meta name="description"[^>]*>/, '<meta name="description" content="Control your own Dr Dabber Switch 2 or Switch Go from a script, Home Assistant or OBS with the remote control API in Skrunk\'s Dr Dabber Switch Controller.">')}
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+${style}
+<style>
+.doc{max-width:800px;margin:30px 0 100px}
+.doc h1{font-size:44px;margin:0 0 10px}
+.doc .lede-s{font-size:19px;color:var(--body);margin:0 0 24px;line-height:1.55}
+.doc h2{font-size:26px;letter-spacing:-.02em;margin:52px 0 10px;padding-top:24px;border-top:1px solid var(--line)}
+.doc h3{font-size:16px;color:var(--lav);font-weight:600;margin:26px 0 8px}
+.doc p,.doc li{color:var(--body);font-size:16px;line-height:1.6}
+.doc ul,.doc ol{padding-left:22px;margin:8px 0}
+.doc li{margin:4px 0}
+.doc strong{color:var(--ink)}
+.doc a{color:var(--lav)}
+.doc code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.88em;background:var(--raised);padding:1px 5px;border-radius:5px;color:var(--ink)}
+.doc pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;line-height:1.55;background:#0a0c11;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;color:var(--ink);margin:10px 0 14px}
+.doc table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:15px}
+.doc th{text-align:left;color:var(--soft);font-weight:600;font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.doc td{color:var(--body);padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.doc td:first-child{white-space:nowrap}
+.doc .warn{border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.07);border-radius:12px;padding:4px 16px;margin:20px 0}
+@media (max-width:720px){
+  .doc h1{font-size:34px}
+  .doc table{font-size:14px;display:block;overflow-x:auto}
+  .doc td:first-child{white-space:normal}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><img src="/pfp.webp" alt="" width="28" height="28">Skrunk Switch Controller</a>
+    <nav aria-label="Main"><a href="/#download">Download</a><a href="/#faq">FAQ</a><a href="/changelog">Changelog</a></nav>
+  </header>
+  <main class="doc">
+${body}
+  </main>
+</div>
+</body>
+</html>
+`;
+}
+
 function copyDir(from, to, skip = new Set()) {
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(from)) {
@@ -203,6 +255,7 @@ export function assembleWeb(distDir, outDir) {
   if (index.includes("{{")) throw new Error("site/index.html has a placeholder left over");
   writeFileSync(join(outDir, "index.html"), index);
   writeFileSync(join(outDir, "changelog.html"), changelogPage(index));
+  writeFileSync(join(outDir, "api.html"), apiPage(index));
 
   copyDir(distDir, join(outDir, "app"));
   return outDir;

@@ -1,0 +1,196 @@
+<h1>Remote control API</h1>
+<p class="lede-s">Control your own Switch 2 or Switch Go from a script, Home Assistant, OBS, or anything else that can send a web request.</p>
+
+<p>The API doesn't talk to the rig directly. Your command goes to the app on your phone or computer, and the app sends it to the rig. So the app has to be open and connected, with remote control turned on. Every command follows the same rules as the buttons in the app. If a button would be greyed out, the command gets refused.</p>
+
+<div class="warn">
+  <p><strong>This is for people who know what they're doing.</strong> A key that can fire will heat your rig with nobody touching it. Keep keys private, never leave the rig alone while remote control is on, and delete keys you don't use.</p>
+</div>
+
+<h2 id="setup">Setup</h2>
+<ol>
+  <li>In the app, go to <strong>Social</strong>, then <strong>Profile</strong>, then <strong>Advanced</strong>.</li>
+  <li>Read the warning and tick the box.</li>
+  <li>Turn on <strong>On for this device</strong>. Only that phone or computer will take commands.</li>
+  <li>Make a key and copy it. You only see it once.</li>
+</ol>
+
+<p>Keys come in three levels. Give each thing the lowest one it needs.</p>
+<table>
+  <tr><th>Level</th><th>Can do</th></tr>
+  <tr><td>Read only</td><td>See the rig's state.</td></tr>
+  <tr><td>Settings</td><td>Change temps, modes, hold time, curves, lights and settings. Can stop a session, can't start one.</td></tr>
+  <tr><td>Settings + Fire</td><td>All of that, plus start a session and add time.</td></tr>
+</table>
+
+<h2 id="basics">Address and key</h2>
+<p>Every request goes to:</p>
+<pre>https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api</pre>
+<p>Send your key in a header:</p>
+<pre>Authorization: Bearer skr_yourkeyhere</pre>
+<p>There are three calls. That's the whole API.</p>
+<table>
+  <tr><th>Call</th><th>What it does</th></tr>
+  <tr><td><code>GET /v1/state</code></td><td>The rig's current state.</td></tr>
+  <tr><td><code>POST /v1/command</code></td><td>Send a command and wait for the answer.</td></tr>
+  <tr><td><code>GET /v1/commands/{id}</code></td><td>Check on a command you sent earlier.</td></tr>
+</table>
+
+<h2 id="state">Reading the state</h2>
+<pre>curl https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/state \
+  -H "Authorization: Bearer skr_yourkeyhere"</pre>
+<p>You get back something like this. <code>online</code> is false when the app is closed or hasn't checked in for 15 seconds, and <code>state</code> is null then.</p>
+<pre>{
+  "online": true,
+  "remote_enabled": true,
+  "updated_at": "2026-10-14T03:52:10Z",
+  "state": {
+    "connected": true,
+    "rig": "Switch 2",
+    "temperature": 418,
+    "target_temp": 420,
+    "heating": true,
+    "countdown": 24,
+    "can_add_time": true,
+    "battery": 81,
+    "charging": false,
+    "profile": 1,
+    "mode": "steady",
+    "profiles": {
+      "1": { "temp": 420, "mode": "steady", "hold_time": 30, "curve": null },
+      "2": { "temp": 450, "mode": "custom", "hold_time": 45,
+             "curve": [{ "temp": 400, "time": 0 }, { "temp": 460, "time": 20 }] }
+    },
+    "light_mode": "Grape Ape",
+    "brightness": 60,
+    "stealth": false,
+    "haptic": true,
+    "auto_off": 15
+  }
+}</pre>
+<p>Temps are always in °F. The app sends a fresh copy about every 3 seconds.</p>
+
+<h2 id="commands">Sending a command</h2>
+<pre>curl -X POST https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/command \
+  -H "Authorization: Bearer skr_yourkeyhere" \
+  -H "Content-Type: application/json" \
+  -d '{"action": "set_temperature", "args": {"temp": 420}}'</pre>
+<p>The request waits until the app has run it, usually well under a second. If it worked, you get <code>"status": "done"</code> and the rig's state afterwards in <code>result</code>. If the app said no, you get <code>"status": "failed"</code> and the reason in <code>error</code>, in the same words the app would use.</p>
+
+<h3>Every command</h3>
+<p>Anything marked "profile?" works on the active profile if you leave it out, or on profile 1 to 5 if you include it.</p>
+<table class="cmds">
+  <tr><th>Action</th><th>Args</th><th>Key</th><th>Refused when</th></tr>
+  <tr><td><code>start</code></td><td></td><td>Fire</td><td>Already heating just returns <code>already: true</code>.</td></tr>
+  <tr><td><code>add_time</code></td><td></td><td>Fire</td><td>Not heating, more than 80s left, or the session can't go any longer.</td></tr>
+  <tr><td><code>stop</code></td><td></td><td>Settings</td><td>Not heating just returns <code>already: true</code>.</td></tr>
+  <tr><td><code>set_profile</code></td><td><code>profile</code> 1 to 5</td><td>Settings</td><td>Firing.</td></tr>
+  <tr><td><code>set_temperature</code></td><td><code>temp</code> 300 to 650, profile?</td><td>Settings</td><td>Firing, or the profile is on Custom.</td></tr>
+  <tr><td><code>set_mode</code></td><td><code>mode</code>, profile?</td><td>Settings</td><td>Firing.</td></tr>
+  <tr><td><code>set_hold_time</code></td><td><code>seconds</code> 15 to 90, profile?</td><td>Settings</td><td>Firing.</td></tr>
+  <tr><td><code>set_curve</code></td><td><code>points</code>, profile?</td><td>Settings</td><td>Firing, or the curve breaks the rules below.</td></tr>
+  <tr><td><code>set_light_mode</code></td><td><code>mode</code> name</td><td>Settings</td><td>The rig's firmware doesn't have that light.</td></tr>
+  <tr><td><code>set_brightness</code></td><td><code>value</code> 0 to 100</td><td>Settings</td><td>Advanced Stealth is on.</td></tr>
+  <tr><td><code>set_stealth</code></td><td><code>enabled</code> true or false</td><td>Settings</td><td></td></tr>
+  <tr><td><code>set_haptic</code></td><td><code>enabled</code> true or false</td><td>Settings</td><td></td></tr>
+  <tr><td><code>set_auto_off</code></td><td><code>minutes</code> 0 to 60</td><td>Settings</td><td></td></tr>
+</table>
+<p>Every command is also refused while the rig isn't connected, while it's still loading, and while cleaning assist is running.</p>
+
+<p><strong>Modes:</strong> <code>steady</code>, <code>ascent</code>, <code>descent</code>, <code>valley</code>, <code>hill</code>, <code>custom</code>.</p>
+
+<p><strong>Lights:</strong> Stealth, Purple, Blue, Cyan, Green, Yellow, Orange, Red, Pink, Cali Sunset, Purple Haze, Northern Lights, Vegas Nights, Blue Dream, Strawberry Cough, Florida Groves, Lime Light, Blue Cheese, Golden Goat, Grape Ape, Miami Vice, Purple Urkle. Rigs on the fall 2026 firmware also have Candy Corn, Redrum, Skull &amp; Bones, Witches Brew and Jack-O-Lantern. Capitals and spaces don't matter, so <code>grape ape</code> works.</p>
+
+<p><strong>Curves</strong> are 2 to 6 points, each a temp and a time:</p>
+<pre>{"action": "set_curve", "args": {"points": [
+  {"temp": 400, "time": 0},
+  {"temp": 450, "time": 10},
+  {"temp": 460, "time": 40}
+]}}</pre>
+<p>Times are seconds since the session started, not the length of each step. The first point is at 0, points are at least 1 second apart, and the last one can't be past 90. The heater warms up at most 10°F a second and cools at most 3°F a second, so a curve that asks for more is refused. Same rules as the curve editor in the app. Sending a curve also switches that profile to Custom.</p>
+
+<h2 id="responses">What you get back</h2>
+<table>
+  <tr><th>Code</th><th>Means</th></tr>
+  <tr><td>200</td><td>Done.</td></tr>
+  <tr><td>202</td><td>The app took it and is still working on it. Check <code>/v1/commands/{id}</code>.</td></tr>
+  <tr><td>400</td><td>Something's wrong with the action or args. <code>message</code> says what.</td></tr>
+  <tr><td>401</td><td>No key, wrong key, or the key was deleted.</td></tr>
+  <tr><td>403</td><td>The key's level is too low for that.</td></tr>
+  <tr><td>409</td><td>The app isn't open with remote control on.</td></tr>
+  <tr><td>422</td><td>The app refused it. <code>error</code> says why.</td></tr>
+  <tr><td>429</td><td>Too many requests. Wait the number of seconds in <code>Retry-After</code>.</td></tr>
+  <tr><td>504</td><td>The app never picked it up. It was dropped, not saved for later.</td></tr>
+</table>
+
+<h2 id="limits">Limits</h2>
+<ul>
+  <li>30 commands a minute per key.</li>
+  <li>5 seconds between <code>start</code> commands.</li>
+  <li>10 keys per account.</li>
+  <li>If the app doesn't pick up a command within 6 seconds, it's thrown away. A phone that comes back online later never runs old commands.</li>
+  <li>The app shows a note at the top every time a command comes in, and the Advanced tab keeps a list of the last 50.</li>
+</ul>
+
+<h2 id="examples">Examples</h2>
+
+<h3>JavaScript</h3>
+<pre>const API = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api";
+const KEY = "skr_yourkeyhere";
+
+async function rig(action, args = {}) {
+  const res = await fetch(API + "/v1/command", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ action, args }),
+  });
+  return res.json();
+}
+
+await rig("set_profile", { profile: 2 });
+await rig("set_temperature", { temp: 480 });</pre>
+
+<h3>Python</h3>
+<pre>import requests
+
+API = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api"
+KEY = "skr_yourkeyhere"
+
+r = requests.get(API + "/v1/state", headers={"Authorization": f"Bearer {KEY}"})
+state = r.json()["state"]
+print(state["temperature"], "°F")</pre>
+
+<h3>Home Assistant</h3>
+<p>Add this to <code>configuration.yaml</code>, then call <code>rest_command.rig_temp</code> from an automation or a button.</p>
+<pre>rest_command:
+  rig_temp:
+    url: "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/command"
+    method: post
+    headers:
+      Authorization: "Bearer skr_yourkeyhere"
+    content_type: "application/json"
+    payload: '{"action": "set_temperature", "args": {"temp": {{ temp }}}}'
+
+sensor:
+  - platform: rest
+    name: Rig temperature
+    resource: "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/state"
+    headers:
+      Authorization: "Bearer skr_yourkeyhere"
+    value_template: "{{ value_json.state.temperature if value_json.online else 'unavailable' }}"
+    unit_of_measurement: "°F"
+    scan_interval: 10</pre>
+
+<h3 id="obs">OBS</h3>
+<p><a href="/files/obs-rig-control.py" download>obs-rig-control.py</a> adds hotkeys for Fire, Stop, +10 and profiles 1 to 5, and keeps a text source on your scene showing the live temp. It can also stop the rig when your stream or recording ends.</p>
+<ol>
+  <li>OBS needs Python for scripts. Install Python 3.12 (64 bit) from python.org, then in OBS go to <strong>Tools</strong>, <strong>Scripts</strong>, <strong>Python Settings</strong> and point it at the install folder.</li>
+  <li>Add a <strong>Text</strong> source to your scene for the readout.</li>
+  <li>In <strong>Tools</strong>, <strong>Scripts</strong>, click <strong>+</strong> and pick the file.</li>
+  <li>Paste your key, pick your text source, and set the format if you want.</li>
+  <li>Set the hotkeys in <strong>Settings</strong>, <strong>Hotkeys</strong>. Search for "Rig".</li>
+</ol>
+<p>Use a Read only key if you just want the readout. The hotkeys for Fire and +10 need a Settings + Fire key.</p>
+
+<h2 id="openapi">For tools that read OpenAPI</h2>
+<p>A full description is at <code>/v1/openapi.json</code>. No key needed for that one.</p>
