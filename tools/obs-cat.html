@@ -23,7 +23,8 @@
     demo=1      fake session, no key needed, for lining it up in OBS
 
   Readings every 3 seconds; while firing it steps every second in between
-  from the profile's mode or curve. Hides while the rig is disconnected.
+  from the profile's mode or curve. With no rig connected he just holds
+  the screen showing --.
 -->
 <style>
   :root {
@@ -212,7 +213,7 @@ function tick() {
 function land(r) {
   const s = r.state;
   const live = !!r.online && !!s && !!s.connected && s.temperature > 0;
-  if (!live) { sim.live = false; paintText(); return; }
+  if (!live) { sim.live = false; sim.heating = false; hist.length = 0; paintText(); return; }
   const wasLive = sim.live;
   sim.live = true;
 
@@ -271,7 +272,7 @@ async function poll() {
     note("");
     land(data);
   } catch {
-    sim.live = false; paintText();
+    sim.live = false; sim.heating = false; hist.length = 0; paintText();
   }
 }
 
@@ -318,7 +319,7 @@ function frame(now) {
   const X = (t) => padL + pw - ((edge - t) / 1000 / WINDOW) * pw;
   const Y = (v) => padT + ph - ((v - yLo) / (yHi - yLo)) * ph;
 
-  if (hist.length) {
+  if (sim.live && hist.length) {
     // Points placed at their own time minus one gap, with the newest one
     // drawn part way: the tip lands on the real value just as the next
     // reading is due.
@@ -363,17 +364,13 @@ function note(msg) {
   paintText();
 }
 function paintText() {
-  // Gone when the rig or the app is: nothing on stream. A setup problem
-  // (no key, bad key) stays visible so it can be fixed.
-  const problem = $("note").classList.contains("show");
-  document.body.classList.toggle("gone", !sim.live && !problem);
   document.body.classList.toggle("firing", sim.live && sim.heating);
   $("firing").classList.toggle("on", sim.live && sim.heating);
   $("count").classList.toggle("on", sim.live && sim.heating && sim.reached);
   $("count").textContent = sim.countdown + "s";
   const p = sim.profileData;
   const mode = p && p.mode ? p.mode[0].toUpperCase() + p.mode.slice(1) : "";
-  $("profile").innerHTML = sim.profile ? `<b>P${sim.profile}</b> ${mode}` : "";
+  $("profile").innerHTML = sim.live && sim.profile ? `<b>P${sim.profile}</b> ${mode}` : "";
   const tgt = targetNow();
   $("target").innerHTML = sim.live && tgt != null ? `${sim.heating ? "Target" : "Set"} <b>${show(tgt)}°</b>` : "";
 }
