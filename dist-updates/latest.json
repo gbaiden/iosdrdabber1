@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "1.3.4",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.4.apk",
-  "changelog": "• The \"is this your rig?\" popup now says \"Don't ask for this rig\", since it only skips that one rig\n• New homepage at switch.skrunk.org with downloads for every platform and a FAQ"
+  "versionCode": 31,
+  "versionName": "1.3.5",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.3.5.apk",
+  "changelog": "• Remote control API (early access beta): hook your rig up to your own scripts and setups, like a Home Assistant automation you write yourself. Set it up in Social > Profile > Advanced\n• API access is a one time $5 unlock on Buy Me a Coffee. Read only access may become free once the API is out of beta\n• API commands follow the same rules as the app's buttons, and temp, mode, curve, hold time and profile changes are locked while the rig is firing\n• API docs are at switch.skrunk.org/api\n• Fixed the website getting stuck at 0F with profiles showing 0 / 5\n• The website loads faster: fonts are built in and Buy Me a Coffee only loads when you tap support\n• Changelog now lives at switch.skrunk.org/changelog\n• Desktop: the window can shrink down to 320x360"
 }

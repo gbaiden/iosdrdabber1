@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.5
+
+### New
+- Remote control API (early access beta): hook your rig up to your own scripts and setups, like a Home Assistant automation you write yourself. Set it up in Social > Profile > Advanced.
+- API access is a one time $5 unlock on Buy Me a Coffee. Read only access may become free once the API is out of beta.
+- API docs are at switch.skrunk.org/api.
+
+### Changed
+- API commands follow the same rules as the app's buttons, and temp, mode, curve, hold time and profile changes are locked while the rig is firing.
+- The website loads faster: fonts are built in and Buy Me a Coffee only loads when you tap support.
+- The changelog now lives at switch.skrunk.org/changelog.
+- Desktop: the window can shrink down to 320x360.
+
+### Fixed
+- The website could get stuck at 0F with profiles showing 0 / 5.
+
 ## 1.3.4
 
 ### New
