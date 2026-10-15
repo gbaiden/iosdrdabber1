@@ -175,6 +175,7 @@ function render() {
     ['users', 'Users', 0],
     ['rigs', 'Rigs', 0],
     ['blocked', 'Blocked names', 0],
+    ['access', 'API access', (D.purchases || []).filter((x) => x.status === 'unmatched').length],
   ].map(([id, label, badge]) => h('button', { class: tab === id ? 'on' : null, onclick: () => { tab = id; render(); } },
     label, badge ? h('span', { class: 'badge' }, badge) : null)));
   renderMain();
@@ -182,8 +183,10 @@ function render() {
 
 function renderMain() {
   const X = index();
-  const errs = Object.entries(ERR).map(([k, m]) => h('div', { class: 'errbox' }, "Couldn't load " + k + ': ' + m));
-  const view = tab === 'names' ? viewNames(X) : tab === 'users' ? viewUsers(X) : tab === 'rigs' ? viewRigs(X) : viewBlocked();
+  const errs = Object.entries(ERR).filter(([k]) => !ACCESS_KEYS.includes(k))
+    .map(([k, m]) => h('div', { class: 'errbox' }, "Couldn't load " + k + ': ' + m));
+  const view = tab === 'names' ? viewNames(X) : tab === 'users' ? viewUsers(X) : tab === 'rigs' ? viewRigs(X)
+    : tab === 'access' ? viewAccess(X) : viewBlocked();
   $('main').replaceChildren(...errs, ...view);
 }
 
@@ -471,6 +474,99 @@ function viewBlocked() {
         try { await api('/api/blocked/remove', { pattern: b.pattern }); toast('Removed'); await load(); } catch (e) { toast(e.message, true); }
       } }, 'Remove')])) : h('p', { class: 'muted' }, 'Nothing blocked yet.'),
   ];
+}
+
+// ---------- API access (part35) ----------
+const ACCESS_KEYS = ['access', 'purchases', 'liveKeys'];
+const HOW = { bmc: 'Bought', admin: 'Given by you', existing: 'Had keys already' };
+const money = (p) => p.amount == null ? '' : (p.currency === 'USD' || !p.currency ? '$' : p.currency + ' ') + Number(p.amount).toFixed(2);
+
+function viewAccess(X) {
+  const missing = ACCESS_KEYS.filter((k) => ERR[k]);
+  if (missing.length) {
+    return [h('div', { class: 'errbox' },
+      'API access needs part35-api-access.sql. Run it in the Supabase SQL Editor, then Reload. (',
+      missing.map((k) => k + ': ' + ERR[k]).join('; '), ')')];
+  }
+  const keysBy = new Map();
+  for (const k of D.liveKeys || []) keysBy.set(k.user_id, (keysBy.get(k.user_id) || 0) + 1);
+  const purchases = D.purchases || [];
+  const waiting = purchases.filter((p) => p.status === 'unmatched');
+  const out = [];
+
+  // give it to someone
+  const who = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
+  const note = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:160px' });
+  const give = h('button', { class: 'act primary' }, 'Give API access');
+  const doGive = async () => {
+    if (!who.value.trim()) return;
+    give.disabled = true;
+    try {
+      const r = await api('/api/access/grant', { who: who.value, note: note.value });
+      toast('API access given to ' + nameOf(X.P.get(r.id)));
+      await load();
+    } catch (e) { toast(e.message, true); give.disabled = false; }
+  };
+  give.addEventListener('click', doGive);
+  who.addEventListener('keydown', (e) => { if (e.key === 'Enter') doGive(); });
+  out.push(h('div', { class: 'card' }, who, note, give));
+
+  // purchases nobody matched
+  out.push(h('h2', null, 'Purchases waiting for an account (' + waiting.length + ')'));
+  if (!waiting.length) out.push(h('p', { class: 'muted' }, 'None. Every purchase matched a friend code.'));
+  for (const p of waiting) {
+    const to = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
+    const assign = h('button', { class: 'act primary' }, 'Give to them');
+    const dismiss = h('button', { class: 'act' }, 'Not an API purchase');
+    assign.addEventListener('click', async () => {
+      if (!to.value.trim()) return;
+      assign.disabled = true;
+      try { const r = await api('/api/purchases/assign', { id: p.id, who: to.value }); toast('Unlocked ' + nameOf(X.P.get(r.id))); await load(); }
+      catch (e) { toast(e.message, true); assign.disabled = false; }
+    });
+    dismiss.addEventListener('click', async () => {
+      if (!confirm('Take this purchase off the waiting list without unlocking anyone?')) return;
+      try { await api('/api/purchases/dismiss', { id: p.id }); toast('Dismissed'); await load(); } catch (e) { toast(e.message, true); }
+    });
+    out.push(h('div', { class: 'card' },
+      h('div', { style: 'min-width:240px;flex:1' },
+        h('div', { class: 'name' }, (p.supporter_name || 'Someone') + ' · ' + money(p)),
+        h('div', { class: 'muted small' }, (p.supporter_email || 'no email'), ' · ', ago(p.created_at), ' · purchase ', String(p.id)),
+        h('div', { class: 'small', style: 'margin-top:4px' }, 'Typed: ',
+          (p.answers || []).length ? p.answers.map((a) => h('span', { class: 'chip' }, a)) : h('span', { class: 'muted' }, 'nothing')),
+        p.note ? h('div', { class: 'small muted' }, 'Note: ' + p.note) : null),
+      to, assign, dismiss));
+  }
+
+  // who has it
+  const access = D.access || [];
+  out.push(h('h2', null, 'Who has API access (' + access.length + ')'));
+  out.push(access.length ? table(['User', 'How', 'Since', 'Live keys', 'Note', ''], access.map((a) => {
+    const p = X.P.get(a.user_id);
+    return [
+      h('div', null, h('div', null, nameOf(p)), h('div', { class: 'muted small', title: a.user_id }, a.user_id.slice(0, 8))),
+      h('span', { class: 'chip' }, HOW[a.source] || a.source), ago(a.granted_at), keysBy.get(a.user_id) || 0,
+      h('span', { class: 'small muted' }, a.note || (a.purchase_id ? 'purchase ' + a.purchase_id : '')),
+      h('button', { class: 'act danger', onclick: async () => {
+        const n = keysBy.get(a.user_id) || 0;
+        if (!confirm('Take API access off ' + nameOf(p) + '?' + (n ? ' Their ' + n + ' key(s) stop working right away and are deleted.' : '') +
+          (a.source === 'bmc' ? '\n\nThey paid for this. Refund them on Buy Me a Coffee too if that is the plan.' : ''))) return;
+        try { await api('/api/access/revoke', { id: a.user_id }); toast('API access removed'); await load(); } catch (e) { toast(e.message, true); }
+      } }, 'Remove'),
+    ];
+  }), [3]) : h('p', { class: 'muted' }, 'Nobody yet.'));
+
+  // every purchase
+  const ST = { matched: 'unlocked', unmatched: 'waiting', refunded: 'refunded', test: 'test', other: 'not API' };
+  out.push(h('h2', null, 'All purchases'));
+  out.push(purchases.length ? table(['When', 'Status', 'Supporter', 'Amount', 'Extra', 'Typed', 'Account'], purchases.map((p) => [
+    ago(p.created_at),
+    h('span', { class: 'chip' + (p.status === 'refunded' || p.status === 'other' || p.status === 'test' ? ' off' : '') }, ST[p.status] || p.status),
+    h('div', null, h('div', null, p.supporter_name || ''), h('div', { class: 'muted small' }, p.supporter_email || '')),
+    money(p), p.extra_titles || '', (p.answers || []).join(', '),
+    p.user_id ? nameOf(X.P.get(p.user_id)) + (p.matched_by === 'admin' ? ' (by you)' : '') : '',
+  ]), [3]) : h('p', { class: 'muted' }, 'No purchases yet. "Send Test" on Buy Me a Coffee shows up here as a test.'));
+  return out;
 }
 
 $('reload').addEventListener('click', load);

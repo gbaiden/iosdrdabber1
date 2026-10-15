@@ -7,7 +7,7 @@ description: Deploy Dr Dabber Switch 2 controller builds to servers — switch.s
 
 - `switch.skrunk.org` — web app (web builds live here)
 - `update.skrunk.org` — APK auto-update endpoint (`latest.json` + APK files)
-- Both served by IONOS
+- Both hosted on cPanel (IONOS is only the domain registrar, not the host)
 
 ## Key Files
 

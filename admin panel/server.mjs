@@ -92,6 +92,40 @@ async function rpc(fn, args) {
   }
 }
 
+// Calls one of the part 35 (API access) functions.
+async function rpc35(fn, args) {
+  try {
+    return await rest('POST', 'rpc/' + fn, { body: args });
+  } catch (e) {
+    if (e.code === 'PGRST202' || /could not find the function/i.test(e.message)) {
+      throw httpErr(400, 'That needs part35-api-access.sql. Run it in the Supabase SQL Editor first.');
+    }
+    throw e;
+  }
+}
+
+// Turns what was typed into an account id: a friend code, #anon number, a
+// display name, or the id itself. Friend codes stay on this server.
+async function resolveWho(v) {
+  const s = String(v ?? '').trim();
+  if (!s) throw httpErr(400, 'Type a friend code, #number or name.');
+  if (UUID.test(s)) return s;
+  const num = s.replace(/^#/, '');
+  if (/^\d{1,9}$/.test(num)) {
+    const rows = await rest('GET', `profiles?select=id&anon_number=eq.${num}`);
+    if (rows && rows.length) return rows[0].id;
+    throw httpErr(404, 'No account is #' + num + '.');
+  }
+  const code = s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length === 8) {
+    const rows = await rest('GET', `profiles?select=id&friend_code=eq.${enc(code)}`);
+    if (rows && rows.length) return rows[0].id;
+  }
+  const rows = await rest('GET', `profiles?select=id&display_name=eq.${enc(s)}`);
+  if (rows && rows.length) return rows[0].id;
+  throw httpErr(404, 'No account has that friend code, number or name.');
+}
+
 async function sb(method, p, { body, prefer } = {}) {
   // Same headers supabase-js sends. Without Authorization an sb_secret_ key
   // reaches the tables as anon ("permission denied for table ...").
@@ -169,7 +203,33 @@ const routes = {
     names: () => rest('GET', 'name_requests?select=*&order=created_at.desc'),
     friendships: () => rest('GET', 'friendships?select=user_id,friend_id,status'),
     blocked: () => rest('GET', 'blocked_names?select=pattern&order=pattern'),
+    // part35. Missing tables only show as an error on the API access tab.
+    access: () => rest('GET', 'api_access?select=*&order=granted_at.desc'),
+    purchases: () => rest('GET', 'bmc_purchases?select=id,event_type,live_mode,status,user_id,matched_by,supporter_name,supporter_email,answers,note,extra_titles,amount,currency,created_at,updated_at&order=created_at.desc&limit=200'),
+    liveKeys: () => rest('GET', 'remote_api_keys?select=user_id&revoked_at=is.null'),
   }),
+
+  // ---- API access (part35) ----
+  'POST /api/access/grant': async (_, b) => {
+    const id = await resolveWho(b.who);
+    await rpc35('admin_grant_api_access', { p_user: id, p_note: String(b.note ?? '').trim().slice(0, 200) || null });
+    return { ok: true, id };
+  },
+  // Deletes their live keys too (a trigger in part35).
+  'POST /api/access/revoke': async (_, b) => {
+    await rpc35('admin_revoke_api_access', { p_user: needId(b.id) });
+    return { ok: true };
+  },
+  'POST /api/purchases/assign': async (_, b) => {
+    const pid = needInt(b.id, 'Purchase', { max: 9e15 });
+    const id = await resolveWho(b.who);
+    await rpc35('admin_assign_purchase', { p_purchase: pid, p_user: id });
+    return { ok: true, id };
+  },
+  'POST /api/purchases/dismiss': async (_, b) => {
+    await rpc35('admin_dismiss_purchase', { p_purchase: needInt(b.id, 'Purchase', { max: 9e15 }) });
+    return { ok: true };
+  },
 
   'GET /api/snapshots': (u) => rest('GET',
     `stat_snapshots?select=*&device_id=eq.${needId(u.searchParams.get('device'))}&order=captured_on.desc&limit=60`),

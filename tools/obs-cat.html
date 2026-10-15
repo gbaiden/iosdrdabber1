@@ -22,9 +22,8 @@
     unit=c      °C instead of °F
     demo=1      fake session, no key needed, for lining it up in OBS
 
-  Reads the rig every second; while firing it also smooths between readings
-  using the profile's mode or curve. With no rig connected he just holds
-  the screen showing --.
+  Reads the rig every second and shows exactly what it reports, nothing
+  predicted. With no rig connected he just holds the screen showing --.
 -->
 <style>
   :root {
@@ -135,14 +134,12 @@ const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
 const DEMO = q.get("demo") === "1";
 const POLL_MS = 1000;
 
-const RISE = 10, FALL = 3;
 const $ = (id) => document.getElementById(id);
 $("unit").textContent = CELSIUS ? "°C" : "°F";
 const show = (f) => CELSIUS ? Math.round((f - 32) * 5 / 9) : Math.round(f);
 
-// ------------------------------------------------------------- the model
-// Mode shapes, same as the app draws them (src/services/curveShapes.ts):
-// every built-in mode moves 1°F a second over the hold time.
+// Mode shapes, same as the app draws them (src/services/curveShapes.ts).
+// Only the demo's pretend rig uses these; the real overlay never predicts.
 function shapeOf(p) {
   if (!p || p.temp == null) return null;
   const T = p.temp, H = Math.max(1, p.hold_time || 30), half = Math.round(H / 2);
@@ -168,107 +165,46 @@ function shapeAt(pts, t) {
   return pts[pts.length - 1][1];
 }
 
-// What the overlay shows right now.
+// What the overlay shows right now. Everything here comes straight from the
+// last reading: no predicting, no smoothing ahead of the rig.
 const sim = {
   live: false,         // app online and a rig connected
-  temp: null,          // °F
+  temp: null,          // °F, as the rig reported it
   heating: false,
-  countdown: 0,
-  reached: false,      // heat-up done, counting down
-  clock: 0,            // seconds into the hold, for the mode/curve shape
-  shape: null,
+  countdown: 0,        // as the rig reported it
+  reached: false,      // countdown has started dropping
   profile: null, profileData: null, idleTarget: null,
-  fix: 0, fixLeft: 0,  // correction still to spread over the next seconds
 };
 
-function targetNow() {
-  if (!sim.heating || !sim.shape) return sim.idleTarget;
-  return sim.reached ? shapeAt(sim.shape, sim.clock) : sim.shape[0][1];
-}
-
-// One second of a firing rig: temp heads for the target no faster than the
-// heater can move, and the countdown runs once it's up to temp.
-function firingSecond() {
-  const tgt = targetNow();
-  if (tgt != null && sim.temp != null) {
-    const d = tgt - sim.temp;
-    sim.temp += d > 0 ? Math.min(RISE, d * 0.5 + 0.3, d) : Math.max(-FALL, d * 0.5);
-    if (!sim.reached && Math.abs(tgt - sim.temp) <= 6) sim.reached = true;
-  }
-  if (sim.reached) {
-    sim.clock++;
-    sim.countdown = Math.max(0, sim.countdown - 1);
-  }
-}
-
-// Every second while firing: a predicted point. Idle points only come from
-// real readings, every second.
-function tick() {
-  if (!sim.live || !sim.heating) return;
-  firingSecond();
-  if (sim.fixLeft > 0) {
-    const part = sim.fix / sim.fixLeft;
-    sim.temp += part; sim.fix -= part; sim.fixLeft--;
-  }
-  push(sim.temp, targetNow(), 1000);
-  paintText();
-}
+function targetNow() { return sim.idleTarget; }
 
 // A real reading.
 function land(r) {
   const s = r.state;
   const live = !!r.online && !!s && !!s.connected && s.temperature > 0;
-  if (!live) { sim.live = false; sim.heating = false; hist.length = 0; paintText(); return; }
+  if (!live) { sim.live = false; sim.heating = false; sim.reached = false; hist.length = 0; paintText(); return; }
   const wasLive = sim.live;
   sim.live = true;
 
   sim.profile = s.profile;
   sim.profileData = (s.profiles || {})[s.profile] || null;
-  sim.shape = shapeOf(sim.profileData);
   sim.idleTarget = (sim.profileData && sim.profileData.temp) || s.target_temp || null;
 
-  const age = Math.max(0, Math.min(6, (Date.now() - Date.parse(r.updated_at || "")) / 1000)) || 0;
+  const cd = s.countdown || 0;
+  if (!s.heating) sim.reached = false;
+  else if (sim.heating && wasLive && cd < sim.countdown) sim.reached = true;
+  sim.heating = !!s.heating;
+  sim.countdown = cd;
+  sim.temp = s.temperature;
 
-  if (!s.heating) {
-    // Not firing: show exactly what the rig says.
-    sim.heating = false; sim.reached = false; sim.clock = 0; sim.countdown = 0;
-    sim.temp = s.temperature; sim.fix = 0; sim.fixLeft = 0;
-    push(sim.temp, sim.idleTarget, wasLive ? POLL_MS : 0);
-    paintText();
-    return;
-  }
-
-  // Firing.
-  if (!sim.heating || !wasLive) {
-    // Session just started (or we just came back): take the reading as is.
-    sim.heating = true; sim.reached = false; sim.clock = 0;
-    sim.countdown = s.countdown || 0;
-    sim.temp = s.temperature; sim.fix = 0; sim.fixLeft = 0;
-    push(sim.temp, targetNow(), wasLive ? POLL_MS : 0);
-    paintText();
-    return;
-  }
-  // Mid-session: the rig's countdown is the truth. If it jumped up, +10 was
-  // pressed; the shape clock carries on where it was.
-  const rc = Math.max(0, (s.countdown || 0) - (sim.reached ? Math.round(age) : 0));
-  if (!sim.reached && s.countdown < (sim.countdown || s.countdown)) sim.reached = true;
-  sim.countdown = rc;
-  // Where the temp should be now, given the reading is `age` seconds old.
-  let realNow = s.temperature;
-  const tgt = targetNow();
-  for (let i = 0; i < Math.round(age) && tgt != null; i++) {
-    const d = tgt - realNow;
-    realNow += d > 0 ? Math.min(RISE, d * 0.5 + 0.3, d) : Math.max(-FALL, d * 0.5);
-  }
-  if (Math.abs(realNow - sim.temp) > 60) { sim.temp = realNow; sim.fix = 0; sim.fixLeft = 0; }
-  else { sim.fix = realNow - sim.temp; sim.fixLeft = 3; }
+  push(sim.temp, sim.idleTarget, wasLive ? POLL_MS : 0);
   paintText();
 }
 
 // ------------------------------------------------------------------ api
 async function poll() {
   if (DEMO) return;
-  if (!KEY) { note("Add your key to the URL: obs-temp-graph.html?key=skr_..."); return; }
+  if (!KEY) { note("Add your key to the URL: obs-cat.html?key=skr_..."); return; }
   try {
     const r = await fetch(DB + "/rest/v1/rpc/remote_read_state", {
       method: "POST", cache: "no-store",
@@ -419,7 +355,6 @@ if (DEMO) {
 resize();
 poll();
 setInterval(poll, POLL_MS);
-setInterval(tick, 1000);
 requestAnimationFrame(frame);
 </script>
 </body>

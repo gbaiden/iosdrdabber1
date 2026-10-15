@@ -60,6 +60,16 @@ function loadWidget(): Promise<HTMLElement | null> {
   return loading;
 }
 
+/** The API access Extra (part35): "Skrunks switch controller | Lifetime api
+ *  access". Its question asks for the friend code. */
+export const API_EXTRA_URL = "https://buymeacoffee.com/skrunkle/e/587199";
+export const API_PRICE = "$5";
+
+/** Opens the API Extra in the browser. No widget: the popup only does tips. */
+export function openApiExtra(): void {
+  window.open(API_EXTRA_URL, "_blank", "noopener");
+}
+
 /** Opens the Buy Me a Coffee popup, loading the widget the first time. */
 export async function openSupport(): Promise<void> {
   const btn = await loadWidget();

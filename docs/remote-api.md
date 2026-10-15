@@ -11,13 +11,18 @@ runs it through the same rules as its own buttons.
 ## Setup
 
 1. Social > Profile > Advanced. Read the warning, tick "I understand".
-2. Turn on "On for this device".
-3. Make a key. Pick the least it needs:
+2. Unlock API access: a one time $5 on Buy Me a Coffee. The Advanced tab
+   shows your friend code and a Buy button. Paste the code when Buy Me a
+   Coffee asks for it, then tap Check. The API is in early access beta;
+   once it's out of beta, read only access (for things like OBS overlays)
+   may become free.
+3. Turn on "On for this device".
+4. Make a key. Pick the least it needs:
    - **Read only**: state only.
    - **Settings**: temps, modes, hold time, curves, lights, haptics, auto off,
      Advanced Stealth, and **Stop**. Can't start a session.
    - **Settings + Fire**: all of that plus **start** and **+10**.
-4. Copy the key. It's shown once; only a hash is stored.
+5. Copy the key. It's shown once; only a hash is stored.
 
 ## Calls
 

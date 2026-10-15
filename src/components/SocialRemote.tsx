@@ -4,12 +4,17 @@ import { timeAgo } from "../services/socialProfiles";
 import { readRemoteEnabled, writeRemoteEnabled, REMOTE_EVENT } from "../remote/enabled";
 import { describe } from "../remote/executor";
 import type { RemoteKey, RemoteCommand, Scope } from "../remote/remoteService";
+import { openApiExtra, API_PRICE } from "../services/bmc";
 
 /**
  * Profile > Advanced: remote control through the API.
  *
  * Deliberately awkward to switch on. The warning is always on top, and the
  * switch stays greyed out until "I understand" is ticked on this device.
+ *
+ * Making keys needs API access on the account (part35). Until then this
+ * shows how to unlock it instead of the switch and keys: buy the Extra on
+ * Buy Me a Coffee with your friend code, and the webhook unlocks you.
  */
 
 const SCOPES: { key: Scope; label: string; note: string }[] = [
@@ -36,6 +41,10 @@ export default function SocialRemote() {
   const [copied, setCopied] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [base, setBase] = useState("");
+  // null = still checking
+  const [access, setAccess] = useState<boolean | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [stillLocked, setStillLocked] = useState(false);
 
   useEffect(() => {
     const on = () => setEnabled(readRemoteEnabled());
@@ -46,10 +55,25 @@ export default function SocialRemote() {
   const refresh = useCallback(async () => {
     const svc = await import("../remote/remoteService");
     setBase(svc.apiBase());
+    const has = await svc.hasApiAccess();
+    setAccess(has);
+    if (!has) {
+      setCode(await svc.myFriendCode());
+      return;
+    }
     const [k, a] = await Promise.all([svc.listKeys(), svc.listActivity(50)]);
     setKeys(k);
     setActivity(a);
   }, []);
+
+  // "I paid, check again"
+  const handleCheck = () => run(async () => {
+    setStillLocked(false);
+    const svc = await import("../remote/remoteService");
+    const has = await svc.hasApiAccess();
+    if (has) await refresh();
+    else setStillLocked(true);
+  });
 
   useEffect(() => {
     refresh().catch((e) => setError(formatError(e))).finally(() => setLoading(false));
@@ -125,6 +149,53 @@ export default function SocialRemote() {
         </div>
       </section>
 
+      {access === null && loading && (
+        <section className="social-section"><p className="social-gate-note">Loading&hellip;</p></section>
+      )}
+
+      {access === false && (
+        <section className="social-section">
+          <h3 className="social-section-title">Unlock API access</h3>
+          <p className="social-gate-note">
+            API access is a one time {API_PRICE} unlock on Buy Me a Coffee. It helps
+            keep the servers it runs on going.
+          </p>
+          <p className="social-gate-note">
+            The API is in early access beta. Once it&#39;s out of beta, read only
+            access (for things like the OBS overlays) may become free.
+          </p>
+          <ol className="remote-steps">
+            <li>
+              Copy your friend code.
+              <span className="remote-code-row">
+                <code className="remote-code">{code || "\u2026"}</code>
+                <button className="social-mini-btn" disabled={!code} onClick={() => code && copy(code, "fc")}>
+                  {copied === "fc" ? "Copied" : "Copy"}
+                </button>
+              </span>
+            </li>
+            <li>Tap Buy, and paste the code when it asks for it.</li>
+            <li>Come back here and tap Check. It usually unlocks within a minute.</li>
+          </ol>
+          <div className="remote-fresh-actions">
+            <button className="social-inline-btn" onClick={openApiExtra}>Buy on Buy Me a Coffee</button>
+            <button className="social-mini-btn" disabled={busy} onClick={handleCheck}>Check</button>
+          </div>
+          {stillLocked && (
+            <p className="social-gate-note">
+              Still locked. Give it a minute and check again.
+            </p>
+          )}
+          <p className="social-gate-note">
+            Typed the code wrong, or still locked after a few minutes? Message Skrunkle
+            with your receipt and it gets sorted by hand.
+          </p>
+        </section>
+      )}
+
+      {error && access !== true && <div className="social-error">{error}</div>}
+
+      {access === true && <>
       {/* ------------------------------------------------------------- switch */}
       <section className="social-section">
         <h3 className="social-section-title">Remote control</h3>
@@ -273,6 +344,7 @@ export default function SocialRemote() {
           the app wasn&#39;t listening, so it was dropped rather than run late.
         </p>
       </section>
+      </>}
     </>
   );
 }

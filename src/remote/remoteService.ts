@@ -68,6 +68,31 @@ export async function createKey(name: string, scope: Scope): Promise<{ id: strin
   return { id: data as string, key };
 }
 
+/**
+ * Whether this account can make API keys (part35: a Buy Me a Coffee unlock,
+ * or given in the admin panel). Before part35 is run there's no gate at all,
+ * so a missing table counts as yes.
+ */
+export async function hasApiAccess(): Promise<boolean> {
+  const sb = await getSupabase();
+  const { data: u } = await sb.auth.getUser();
+  if (!u.user) return false;
+  const { data, error } = await sb.from("api_access").select("user_id").eq("user_id", u.user.id).maybeSingle();
+  if (error) {
+    if (error.code === "PGRST205" || error.code === "42P01") return true;
+    throw error;
+  }
+  return !!data;
+}
+
+/** The friend code people type into the Extra's question. */
+export async function myFriendCode(): Promise<string> {
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc("my_friend_code");
+  if (error) throw error;
+  return String(data ?? "");
+}
+
 export async function listKeys(): Promise<RemoteKey[]> {
   const sb = await getSupabase();
   const { data, error } = await sb

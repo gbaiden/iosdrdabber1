@@ -269,7 +269,7 @@ capacitor/
           ApkInstallerPlugin.java      — native ACTION_VIEW intent for APK install
   capacitor.config.ts                  — appId, appName, BLE display strings
 dist-updates/
-  latest.json                          — version check endpoint (served by IONOS)
+  latest.json                          — version check endpoint (served by the cPanel host; IONOS is only the domain registrar)
   apks/skrunkcontrollerv{version}.apk  — downloadable APK files
   altstore.json                        — iOS AltStore source (placeholder)
 testing/                               — web builds (decimal versions: 4.1, 4.2...)
@@ -508,6 +508,15 @@ readers --remote_read_state(key)--> remote_state   (database read, not an edge c
   public anon key.
 - UI: Social > Profile > Advanced (`src/components/SocialRemote.tsx`), per
   device switch in `src/remote/enabled.ts` (`switch2_remote_enabled`).
+- **Paid access (part35):** making keys needs a row in `api_access`. Bought via
+  a BMC Extra (buymeacoffee.com/skrunkle) whose question asks for the buyer's
+  friend code: `supabase/functions/bmc-webhook` (JWT verification off, secret
+  `BMC_WEBHOOK_SECRET`, optional `BMC_EXTRA_IDS`) checks `x-signature-sha256`
+  and calls `bmc_record()`, which matches the code. Accounts are anonymous, so
+  the BMC email can never match; unmatched purchases wait in the admin panel's
+  API access tab, which can also give/remove access. Removing access (refund
+  or admin) deletes the account's live keys via a trigger, so `rig-api` and
+  `remote_read_state` needed no changes. Link + price: `src/services/bmc.ts`.
 - Extras: `tools/` (API tester, OBS overlays incl. the cat), `streamdeck/`
   (Elgato plugin, SDK 2.1.2, needs the createRequire banner in build.mjs),
   `site/files/obs-rig-control.py`.
