@@ -195,6 +195,7 @@ async function loadSecrets() {
 }
 async function saveSecrets(s) { await writeFile(SECRETS_PATH, JSON.stringify(s, null, 2)); secrets = s; }
 function needKey() {
+  if (LOCAL) return; // local mode talks to 127.0.0.1 with no key
   if (!secrets || !secrets.rigKey) { console.error('Not set up yet. Run:  node cozylife-rig.mjs setup'); process.exit(1); }
 }
 
