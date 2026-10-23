@@ -97,8 +97,9 @@ import { fileURLToPath } from 'node:url';
 // The rig API read. The anon key is Supabase's PUBLIC key (the same one the
 // web app and the OBS overlays ship with); your rig key is what unlocks it.
 const DB   = 'https://rvhzqvhigfseqgtpkmhl.supabase.co';
-// RIG_LOCAL=1 reads the desktop app on 127.0.0.1 (no cloud request, no key).
-const LOCAL = process.env.RIG_LOCAL === '1';
+// Local vs cloud is chosen in `setup` and saved as secrets.mode. RIG_LOCAL=1
+// forces local without setup, handy for a quick test.
+function isLocal() { return process.env.RIG_LOCAL === '1' || (secrets && secrets.mode === 'local'); }
 const LOCAL_PORT = Number(process.env.RIG_PORT) || 8787;
 const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc';
 
@@ -195,7 +196,7 @@ async function loadSecrets() {
 }
 async function saveSecrets(s) { await writeFile(SECRETS_PATH, JSON.stringify(s, null, 2)); secrets = s; }
 function needKey() {
-  if (LOCAL) return; // local mode talks to 127.0.0.1 with no key
+  if (isLocal()) return; // local mode talks to 127.0.0.1 with no key
   if (!secrets || !secrets.rigKey) { console.error('Not set up yet. Run:  node cozylife-rig.mjs setup'); process.exit(1); }
 }
 
@@ -330,7 +331,7 @@ async function restoreAll()  { await Promise.all(bulbs.map(b => b.restore())); }
    state is null unless the app is open, connected, remote control on.        */
 async function readRigEnvelope() {
   needKey();
-  const res = LOCAL
+  const res = isLocal()
     ? await fetch('http://127.0.0.1:' + LOCAL_PORT + '/state')
     : await fetch(DB + '/rest/v1/rpc/remote_read_state', {
         method: 'POST',
@@ -472,11 +473,18 @@ async function setup() {
   const rl = createInterface({ input: stdin, output: stdout });
   const ask = async (q, d) => (await rl.question(d ? `${q} [${d}]: ` : `${q}: `)).trim() || d || '';
   console.log('\n=== Setup ===\n');
-  const rigKey = await ask('Your rig API key (starts with skr_, Read access is fine)');
-  if (!/^skr_[A-Za-z0-9]{20,64}$/.test(rigKey)) { console.log('That does not look like an skr_ key. Run setup again.'); rl.close(); return; }
-  await saveSecrets({ rigKey });
+  const where = (await ask('Read the rig from Local (this machine, no key) or Cloud (API key)?', 'local')).toLowerCase();
+  if (where.startsWith('c')) {
+    const rigKey = await ask('Your rig API key (starts with skr_, Read access is fine)');
+    if (!/^skr_[A-Za-z0-9]{20,64}$/.test(rigKey)) { console.log('That does not look like an skr_ key. Run setup again.'); rl.close(); return; }
+    await saveSecrets({ mode: 'cloud', rigKey });
+    console.log('\nSaved (Cloud).');
+  } else {
+    await saveSecrets({ mode: 'local' });
+    console.log(`\nSaved (Local). Reads http://127.0.0.1:${LOCAL_PORT} with no key; make sure the app is running with Local on.`);
+  }
   rl.close();
-  console.log(`\nSaved to cozylife-rig.secrets.json. Bulb IP(s) in the file: ${BULB_IPS.join(', ')}`);
+  console.log(`Bulb IP(s) in the file: ${BULB_IPS.join(', ')}`);
   console.log('Next:  node cozylife-rig.mjs probe   then   node cozylife-rig.mjs test\n');
 }
 
