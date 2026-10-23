@@ -26,6 +26,8 @@ uuid = "1"
 tauri-plugin-updater = "2.13.1"
 tauri-plugin-process = "2.4"
 tauri-plugin-opener = "2.7"
+# Remembers window size, position and maximized state between launches.
+tauri-plugin-window-state = "2"
 
 [profile.release]
 codegen-units = 1

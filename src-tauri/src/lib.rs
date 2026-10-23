@@ -81,6 +81,18 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // Linux update notice: opens the new .flatpak's download.
         .plugin(tauri_plugin_opener::init())
+        // Window size, position and maximized state, saved on close and put
+        // back on the next launch. Visibility and decorations are left alone
+        // so a stored "hidden" can never start the app invisible.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .setup(|app| {
             let handle = app.handle().clone();
             let sink: ble::Sink = std::sync::Arc::new(move |event, payload| {
