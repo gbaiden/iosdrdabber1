@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { runRemote, snapshot, describe, Refused, type RemoteActions } from "./executor";
 import { readRemoteEnabled, REMOTE_EVENT } from "./enabled";
+import { publishLocal, startLocalBridge } from "../services/localServer";
 import { bluetoothService } from "../services";
 import type { ProfileNames } from "../profileNames";
 
@@ -47,6 +48,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
   useEffect(() => {
     if (!active) return;
     let stop: (() => void) | null = null;
+    let stopLocal: (() => void) | null = null;
     let timer: number | null = null;
     let noticeTimer: number | null = null;
     let cancelled = false;
@@ -77,15 +79,22 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
 
       const publish = () => {
         const s = live.current;
-        svc.publishState(true, snapshot(bluetoothService.getState(), s.stealth, s.holdDurations, s.profileNames)).catch(() => {});
+        const snap = snapshot(bluetoothService.getState(), s.stealth, s.holdDurations, s.profileNames);
+        svc.publishState(true, snap).catch(() => {});
+        // Mirror to the local server (desktop only; no-ops elsewhere) so
+        // same-machine overlays read state with zero cloud egress.
+        publishLocal(true, snap).catch(() => {});
       };
       publish();
       timer = window.setInterval(publish, PUBLISH_MS);
 
-      stop = await svc.listen(userId, async (cmd) => {
+      // One command path for both the cloud listener and the local bridge, so
+      // a command does the same thing whichever way it arrived: same
+      // executor.ts rules, same notice, same re-publish.
+      const runCommand = async (action: string, args: Record<string, unknown>, who: string | null) => {
         try {
-          const result = await runRemote(cmd.action, cmd.args, ctx);
-          setNotice(`${cmd.key_name ?? "Remote"} ${describe(cmd.action, cmd.args ?? {})}`);
+          const result = await runRemote(action, args, ctx);
+          setNotice(`${who ?? "Remote"} ${describe(action, args ?? {})}`);
           if (noticeTimer) clearTimeout(noticeTimer);
           noticeTimer = window.setTimeout(() => setNotice(null), 4000);
           publish();
@@ -95,18 +104,24 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
           if (!(e instanceof Refused)) console.error("remote command failed", e);
           return { ok: false as const, error: msg };
         }
-      });
-      if (cancelled) stop();
+      };
+
+      stop = await svc.listen(userId, (cmd) => runCommand(cmd.action, cmd.args, cmd.key_name));
+      stopLocal = await startLocalBridge((action, args) => runCommand(action, args, "Local"));
+      if (cancelled) { stop(); stopLocal?.(); }
     })().catch((e) => console.warn("remote control didn't start", e));
 
     return () => {
       cancelled = true;
       stop?.();
+      stopLocal?.();
       if (timer) clearInterval(timer);
       if (noticeTimer) clearTimeout(noticeTimer);
       setNotice(null);
-      // Tell the API straight away rather than letting it time out.
+      // Tell the API (and the local server) straight away rather than letting
+      // it time out.
       import("./remoteService").then((svc) => svc.publishState(false, {})).catch(() => {});
+      publishLocal(false, {}).catch(() => {});
     };
   }, [active]);
 

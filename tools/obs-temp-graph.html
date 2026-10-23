@@ -97,6 +97,8 @@ const KEY_IN_FILE = "";   // or paste your key here instead of using ?key=
 
 const q = new URLSearchParams(location.search);
 const KEY = (q.get("key") || KEY_IN_FILE).trim();
+const LOCAL = q.get("local") === "1";   // read the desktop app on 127.0.0.1 instead of the cloud
+const LOCAL_PORT = Number(q.get("port")) || 8787;
 const WINDOW = Math.max(20, Math.min(300, Number(q.get("window")) || 60));
 const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
 const DEMO = q.get("demo") === "1";
@@ -235,14 +237,20 @@ function land(r) {
 // ------------------------------------------------------------------ api
 async function poll() {
   if (DEMO) return;
-  if (!KEY) { note("Add your key to the URL: obs-temp-graph.html?key=skr_..."); return; }
+  if (!LOCAL && !KEY) { note("Add your key to the URL: obs-temp-graph.html?key=skr_..."); return; }
   try {
-    const r = await fetch(DB + "/rest/v1/rpc/remote_read_state", {
-      method: "POST", cache: "no-store",
-      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_key: KEY }),
-    });
+    const r = LOCAL
+      ? await fetch("http://127.0.0.1:" + LOCAL_PORT + "/state", { cache: "no-store" })
+      : await fetch(DB + "/rest/v1/rpc/remote_read_state", {
+          method: "POST", cache: "no-store",
+          headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_key: KEY }),
+        });
     const data = await r.json().catch(() => ({}));
+    if (LOCAL) {
+      if (!r.ok) { note("Desktop app not reachable on 127.0.0.1:" + LOCAL_PORT + ". Is it running with remote control on?"); return; }
+      note(""); land(data); return;
+    }
     if (r.status === 404) { note("Run supabase/part33-remote-read-state.sql first."); return; }
     if (r.status === 401 || r.status === 403 || /bad key/.test(data.message || "")) { note("That key doesn't work. Check it in the app (Social > Profile > Advanced)."); return; }
     if (!r.ok) { note(data.message || ("Error " + r.status)); return; }

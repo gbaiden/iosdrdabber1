@@ -26,6 +26,11 @@ uuid = "1"
 tauri-plugin-updater = "2.13.1"
 tauri-plugin-process = "2.4"
 tauri-plugin-opener = "2.7"
+# Remembers window size, position and maximized state between launches.
+tauri-plugin-window-state = "2"
+# Local control server (127.0.0.1): lets same-machine overlays/scripts read
+# state and send commands with no cloud request. See src/local_server.rs.
+tiny_http = "0.12"
 
 [profile.release]
 codegen-units = 1
