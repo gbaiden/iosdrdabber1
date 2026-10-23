@@ -77,11 +77,21 @@ impl Inner {
         let h = self.state.lock().unwrap();
         let fresh = h.last_push.map(|t| t.elapsed() < FRESH_WINDOW).unwrap_or(false);
         let online = h.enabled && fresh && h.state.is_some();
+        let updated_at = if h.updated_at.is_empty() {
+            Value::Null
+        } else {
+            Value::String(h.updated_at.clone())
+        };
+        let state = if online {
+            h.state.clone().unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
         json!({
             "online": online,
             "remote_enabled": h.enabled,
-            "updated_at": if h.updated_at.is_empty() { Value::Null } else { Value::String(h.updated_at.clone()) },
-            "state": if online { h.state.clone().unwrap_or(Value::Null) } else { Value::Null },
+            "updated_at": updated_at,
+            "state": state,
         })
     }
 }
@@ -131,7 +141,7 @@ fn handle(mut req: Request, inner: Arc<Inner>, app: AppHandle) {
     let path = url.split('?').next().unwrap_or("");
 
     if method == Method::Options {
-        let _ = req.respond(cors(Response::empty(204)));
+        let _ = req.respond(cors(Response::empty(204u16)));
         return;
     }
 
@@ -141,12 +151,17 @@ fn handle(mut req: Request, inner: Arc<Inner>, app: AppHandle) {
     }
 
     if method == Method::Post && path == "/command" {
-        let header_token = header_value(&req, "X-Local-Token");
         let mut buf = String::new();
         let _ = req.as_reader().read_to_string(&mut buf);
         let parsed: Value = serde_json::from_str(&buf).unwrap_or(Value::Null);
-        let body_token = parsed.get("token").and_then(|v| v.as_str()).map(str::to_string);
-        let token = header_token.or(body_token).unwrap_or_default();
+        // Token comes from the JSON body ({"token":"lsk_..."}). Command senders
+        // are scripts, so there is no need for a custom header (and no CORS
+        // preflight cost for a browser caller).
+        let token = parsed
+            .get("token")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
 
         let ok_token = {
             let t = inner.token.lock().unwrap();
@@ -186,13 +201,6 @@ fn handle(mut req: Request, inner: Arc<Inner>, app: AppHandle) {
     }
 
     let _ = req.respond(json_resp(404, &json!({ "error": "not found" })));
-}
-
-fn header_value(req: &Request, name: &str) -> Option<String> {
-    req.headers()
-        .iter()
-        .find(|h| h.field.equiv(name))
-        .map(|h| h.value.as_str().to_string())
 }
 
 fn cors<R: Read>(resp: Response<R>) -> Response<R> {
