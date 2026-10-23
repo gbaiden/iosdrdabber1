@@ -5,10 +5,13 @@ import { publishLocal, startLocalBridge } from "../services/localServer";
 import { bluetoothService } from "../services";
 import type { ProfileNames } from "../profileNames";
 
-// Cloud goes through Supabase, so its publish stays at 1s to keep the writes
-// cheap. Local is the user's own machine over 127.0.0.1 with no quota, so it
-// publishes far faster for snappier overlays.
-const CLOUD_PUBLISH_MS = 1000;
+// The cloud publish checks for change this often, but only writes to Supabase
+// when something meaningful changed (dirty flag) or the heartbeat is due, so an
+// idle rig costs about one write every CLOUD_HEARTBEAT_MS instead of one a
+// second. Local is the user's own machine over 127.0.0.1 with no quota, so it
+// just publishes fast and unconditionally.
+const CLOUD_TICK_MS = 1000;
+const CLOUD_HEARTBEAT_MS = 20000;
 const LOCAL_PUBLISH_MS = 250;
 
 interface Options {
@@ -86,7 +89,26 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
       };
 
       let svc: typeof import("./remoteService") | null = null;
-      const publishCloud = () => { svc?.publishState(true, snap()).catch(() => {}); };
+
+      // Dirty flag for cloud: only write when the rig's shown state changes, or
+      // the heartbeat is due. Exact temperature and countdown are left out of
+      // the signature (they tick every second while firing); temperature is
+      // bucketed to 2°F so a ramp publishes about every two seconds, not every
+      // degree. An idle rig only emits the heartbeat.
+      let lastSig: string | null = null;
+      let lastCloudAt = 0;
+      const cloudSig = (s: ReturnType<typeof snap>) => JSON.stringify([
+        s.connected, s.heating, Math.round((s.temperature ?? 0) / 2) * 2, s.target_temp,
+        s.profile, s.mode, s.light_mode, s.brightness, s.haptic, s.auto_off, s.stealth,
+      ]);
+      const publishCloud = (force = false) => {
+        const s = snap();
+        const sig = cloudSig(s);
+        const now = Date.now();
+        if (!force && sig === lastSig && now - lastCloudAt < CLOUD_HEARTBEAT_MS) return;
+        lastSig = sig; lastCloudAt = now;
+        svc?.publishState(true, s).catch(() => {});
+      };
       const publishLocalNow = () => { publishLocal(true, snap()).catch(() => {}); };
 
       // One command path for both the cloud listener and the local bridge, so
@@ -98,7 +120,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
           setNotice(`${who ?? "Remote"} ${describe(action, args ?? {})}`);
           if (noticeTimer) clearTimeout(noticeTimer);
           noticeTimer = window.setTimeout(() => setNotice(null), 4000);
-          if (cloudActive) publishCloud();
+          if (cloudActive) publishCloud(true);
           if (localActive) publishLocalNow();
           return { ok: true as const, result };
         } catch (e) {
@@ -124,8 +146,8 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         svc = mod;
         const sb = await getSupabase();
         const userId = (await sb.auth.getSession()).data.session?.user.id;
-        publishCloud();
-        cloudTimer = window.setInterval(publishCloud, CLOUD_PUBLISH_MS);
+        publishCloud(true);
+        cloudTimer = window.setInterval(() => publishCloud(), CLOUD_TICK_MS);
         if (userId && !cancelled) {
           stopCloud = await svc.listen(userId, (cmd) => runCommand(cmd.action, cmd.args, cmd.key_name));
         }
