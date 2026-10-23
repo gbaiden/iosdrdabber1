@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { runRemote, snapshot, describe, Refused, type RemoteActions } from "./executor";
-import { readRemoteEnabled, REMOTE_EVENT } from "./enabled";
+import { readCloudEnabled, readLocalEnabled, REMOTE_EVENT } from "./enabled";
 import { publishLocal, startLocalBridge } from "../services/localServer";
 import { bluetoothService } from "../services";
 import type { ProfileNames } from "../profileNames";
 
-const PUBLISH_MS = 1000;
+// Cloud goes through Supabase, so its publish stays at 1s to keep the writes
+// cheap. Local is the user's own machine over 127.0.0.1 with no quota, so it
+// publishes far faster for snappier overlays.
+const CLOUD_PUBLISH_MS = 1000;
+const LOCAL_PUBLISH_MS = 250;
 
 interface Options {
   socialOn: boolean;
@@ -18,20 +22,22 @@ interface Options {
 }
 
 /**
- * Remote control, while it's switched on for this device and Social is on:
- * publishes the rig's state every second and runs commands sent through
- * the API. Returns a short line to show in the app when a command lands
- * ("Home Assistant set to 420°F"), so a command is never invisible.
+ * Remote control, while Social is on and at least one path (Cloud, Local) is
+ * switched on for this device. Publishes the rig's state and runs commands
+ * sent through whichever paths are on. Cloud and Local are independent: with
+ * only Local on, nothing touches Supabase at all. Returns a short line to show
+ * in the app when a command lands, so a command is never invisible.
  *
- * Everything the listener reads goes through refs, so it's set up once and
+ * Everything the listeners read goes through refs, so they're set up once and
  * not torn down and rebuilt on every a9 packet.
  */
 export function useRemoteControl(o: Options): { enabled: boolean; notice: string | null } {
-  const [enabled, setEnabled] = useState(readRemoteEnabled);
+  const [cloudOn, setCloudOn] = useState(readCloudEnabled);
+  const [localOn, setLocalOn] = useState(readLocalEnabled);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const on = () => setEnabled(readRemoteEnabled());
+    const on = () => { setCloudOn(readCloudEnabled()); setLocalOn(readLocalEnabled()); };
     window.addEventListener(REMOTE_EVENT, on);
     window.addEventListener("storage", on);
     return () => {
@@ -43,25 +49,22 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
   const live = useRef(o);
   live.current = o;
 
-  const active = enabled && o.socialOn;
+  const cloudActive = cloudOn && o.socialOn;
+  const localActive = localOn && o.socialOn;
 
   useEffect(() => {
-    if (!active) return;
-    let stop: (() => void) | null = null;
+    if (!cloudActive && !localActive) return;
+    let stopCloud: (() => void) | null = null;
     let stopLocal: (() => void) | null = null;
-    let timer: number | null = null;
+    let cloudTimer: number | null = null;
+    let localTimer: number | null = null;
     let noticeTimer: number | null = null;
     let cancelled = false;
 
     (async () => {
-      const [svc, { getSupabase }] = await Promise.all([import("./remoteService"), import("../services/supabase")]);
-      const sb = await getSupabase();
-      const userId = (await sb.auth.getSession()).data.session?.user.id;
-      if (!userId || cancelled) return;
-
+      // Shared command context: the service's own state, not React's, so it's
+      // current the moment a write goes out. Same ctx drives both paths.
       const ctx = {
-        // The service's own state, not React's: it's current the moment a
-        // write goes out, where React's copy lags a render behind.
         state: () => bluetoothService.getState(),
         stealth: () => live.current.stealth,
         cleaning: () => live.current.cleaning,
@@ -77,27 +80,26 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
           (...args: unknown[]) => (live.current.actions[k] as (...a: unknown[]) => unknown)(...args);
       }
 
-      const publish = () => {
+      const snap = () => {
         const s = live.current;
-        const snap = snapshot(bluetoothService.getState(), s.stealth, s.holdDurations, s.profileNames);
-        svc.publishState(true, snap).catch(() => {});
-        // Mirror to the local server (desktop only; no-ops elsewhere) so
-        // same-machine overlays read state with zero cloud egress.
-        publishLocal(true, snap).catch(() => {});
+        return snapshot(bluetoothService.getState(), s.stealth, s.holdDurations, s.profileNames);
       };
-      publish();
-      timer = window.setInterval(publish, PUBLISH_MS);
+
+      let svc: typeof import("./remoteService") | null = null;
+      const publishCloud = () => { svc?.publishState(true, snap()).catch(() => {}); };
+      const publishLocalNow = () => { publishLocal(true, snap()).catch(() => {}); };
 
       // One command path for both the cloud listener and the local bridge, so
       // a command does the same thing whichever way it arrived: same
-      // executor.ts rules, same notice, same re-publish.
+      // executor.ts rules, same notice, and a re-publish on every path that's on.
       const runCommand = async (action: string, args: Record<string, unknown>, who: string | null) => {
         try {
           const result = await runRemote(action, args, ctx);
           setNotice(`${who ?? "Remote"} ${describe(action, args ?? {})}`);
           if (noticeTimer) clearTimeout(noticeTimer);
           noticeTimer = window.setTimeout(() => setNotice(null), 4000);
-          publish();
+          if (cloudActive) publishCloud();
+          if (localActive) publishLocalNow();
           return { ok: true as const, result };
         } catch (e) {
           const msg = e instanceof Refused ? e.message : "The app hit an error running that.";
@@ -106,24 +108,46 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         }
       };
 
-      stop = await svc.listen(userId, (cmd) => runCommand(cmd.action, cmd.args, cmd.key_name));
-      stopLocal = await startLocalBridge((action, args) => runCommand(action, args, "Local"));
-      if (cancelled) { stop(); stopLocal?.(); }
+      // Local: this machine's server. No cloud, so no login needed.
+      if (localActive) {
+        publishLocalNow();
+        localTimer = window.setInterval(publishLocalNow, LOCAL_PUBLISH_MS);
+        stopLocal = await startLocalBridge((action, args) => runCommand(action, args, "Local"));
+      }
+
+      // Cloud: Supabase publish loop + command listener.
+      if (cloudActive) {
+        const [mod, { getSupabase }] = await Promise.all([
+          import("./remoteService"),
+          import("../services/supabase"),
+        ]);
+        svc = mod;
+        const sb = await getSupabase();
+        const userId = (await sb.auth.getSession()).data.session?.user.id;
+        publishCloud();
+        cloudTimer = window.setInterval(publishCloud, CLOUD_PUBLISH_MS);
+        if (userId && !cancelled) {
+          stopCloud = await svc.listen(userId, (cmd) => runCommand(cmd.action, cmd.args, cmd.key_name));
+        }
+      }
+
+      if (cancelled) { stopCloud?.(); stopLocal?.(); }
     })().catch((e) => console.warn("remote control didn't start", e));
 
     return () => {
       cancelled = true;
-      stop?.();
+      stopCloud?.();
       stopLocal?.();
-      if (timer) clearInterval(timer);
+      if (cloudTimer) clearInterval(cloudTimer);
+      if (localTimer) clearInterval(localTimer);
       if (noticeTimer) clearTimeout(noticeTimer);
       setNotice(null);
-      // Tell the API (and the local server) straight away rather than letting
-      // it time out.
-      import("./remoteService").then((svc) => svc.publishState(false, {})).catch(() => {});
-      publishLocal(false, {}).catch(() => {});
+      // Tell each active path to go offline straight away rather than waiting
+      // for it to time out.
+      if (cloudActive) import("./remoteService").then((svc) => svc.publishState(false, {})).catch(() => {});
+      if (localActive) publishLocal(false, {}).catch(() => {});
     };
-  }, [active]);
+  }, [cloudActive, localActive]);
 
-  return { enabled: active, notice };
+  return { enabled: cloudActive || localActive, notice };
 }

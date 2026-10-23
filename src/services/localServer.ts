@@ -50,6 +50,16 @@ async function invoke<T = unknown>(cmd: string, args?: Record<string, unknown>):
   return invoke<T>(cmd, args);
 }
 
+/** How many calls the local server has served this run (reads + commands). 0 off desktop. */
+export async function localCallCount(): Promise<number> {
+  if (!isTauri) return 0;
+  try {
+    return await invoke<number>("local_call_count");
+  } catch {
+    return 0;
+  }
+}
+
 /** Push the current state to the local server (GET /state serves the last one). */
 export async function publishLocal(enabled: boolean, state: unknown): Promise<void> {
   if (!isTauri) return;

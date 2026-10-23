@@ -118,6 +118,7 @@ pub fn run() {
             local_server::local_publish_state,
             local_server::local_configure,
             local_server::local_command_result,
+            local_server::local_call_count,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

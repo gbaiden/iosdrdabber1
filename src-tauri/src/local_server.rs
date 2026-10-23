@@ -47,6 +47,12 @@ const FRESH_WINDOW: Duration = Duration::from_secs(10);
 /// Correlates a POST /command with the webview's reply; unique per process is enough.
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Count of calls the server has served this run (GET /state + POST /command).
+/// Shown in the app next to "unlimited" so people can watch local calls add up
+/// with no cap. The app's own state pushes go through a Tauri command, not the
+/// socket, so they are not counted here; only real callers are.
+static CALLS: AtomicU64 = AtomicU64::new(0);
+
 struct StateHold {
     enabled: bool,
     state: Option<Value>,
@@ -146,11 +152,13 @@ fn handle(mut req: Request, inner: Arc<Inner>, app: AppHandle) {
     }
 
     if method == Method::Get && path == "/state" {
+        CALLS.fetch_add(1, Ordering::Relaxed);
         let _ = req.respond(json_resp(200, &inner.envelope()));
         return;
     }
 
     if method == Method::Post && path == "/command" {
+        CALLS.fetch_add(1, Ordering::Relaxed);
         let mut buf = String::new();
         let _ = req.as_reader().read_to_string(&mut buf);
         let parsed: Value = serde_json::from_str(&buf).unwrap_or(Value::Null);
@@ -228,6 +236,11 @@ pub fn local_publish_state(
 #[tauri::command]
 pub fn local_configure(server: tauri::State<'_, LocalServer>, token: String) {
     *server.inner.token.lock().unwrap() = token;
+}
+
+#[tauri::command]
+pub fn local_call_count() -> u64 {
+    CALLS.load(Ordering::Relaxed)
 }
 
 #[tauri::command]
