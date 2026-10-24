@@ -127,6 +127,15 @@ export async function publishState(enabled: boolean, state: unknown): Promise<vo
   if (error) throw error;
 }
 
+/** This account's Realtime broadcast channel token (part38). Readers get the
+ *  same token from remote_channel(key); the app broadcasts state on it. */
+export async function myChannel(): Promise<string> {
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc("my_channel");
+  if (error) throw error;
+  return String(data ?? "");
+}
+
 type Handler = (cmd: RemoteCommand) => Promise<{ ok: true; result: unknown } | { ok: false; error: string }>;
 
 /**

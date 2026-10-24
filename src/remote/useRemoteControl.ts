@@ -4,6 +4,7 @@ import { readCloudEnabled, readLocalEnabled, REMOTE_EVENT } from "./enabled";
 import { publishLocal, startLocalBridge } from "../services/localServer";
 import { bluetoothService } from "../services";
 import type { ProfileNames } from "../profileNames";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 
 // The cloud publish checks for change this often, but only writes to Supabase
 // when something meaningful changed (dirty flag) or the heartbeat is due, so an
@@ -63,6 +64,8 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
     let localTimer: number | null = null;
     let noticeTimer: number | null = null;
     let cancelled = false;
+    let broadcastChan: RealtimeChannel | null = null;
+    let removeBroadcast: (() => void) | null = null;
 
     (async () => {
       // Shared command context: the service's own state, not React's, so it's
@@ -108,6 +111,16 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         if (!force && sig === lastSig && now - lastCloudAt < CLOUD_HEARTBEAT_MS) return;
         lastSig = sig; lastCloudAt = now;
         svc?.publishState(true, s).catch(() => {});
+        // Push the same envelope to subscribed readers (part38).
+        if (broadcastChan) {
+          try {
+            broadcastChan.send({
+              type: "broadcast",
+              event: "state",
+              payload: { online: true, state: s, updated_at: new Date().toISOString() },
+            });
+          } catch { /* best-effort */ }
+        }
       };
       const publishLocalNow = () => { publishLocal(true, snap()).catch(() => {}); };
 
@@ -146,6 +159,16 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         svc = mod;
         const sb = await getSupabase();
         const userId = (await sb.auth.getSession()).data.session?.user.id;
+        // Live push channel for readers (part38). Best-effort: if it doesn't
+        // come up, readers fall back to their resync poll, so state still flows.
+        try {
+          const token = await mod.myChannel();
+          if (token && !cancelled) {
+            broadcastChan = sb.channel("rig:" + token, { config: { broadcast: { self: false } } });
+            broadcastChan.subscribe();
+            removeBroadcast = () => { try { sb.removeChannel(broadcastChan!); } catch { /* ignore */ } };
+          }
+        } catch (e) { console.warn("broadcast channel didn't start", e); }
         publishCloud(true);
         cloudTimer = window.setInterval(() => publishCloud(), CLOUD_TICK_MS);
         if (userId && !cancelled) {
@@ -160,6 +183,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
       cancelled = true;
       stopCloud?.();
       stopLocal?.();
+      removeBroadcast?.();
       if (cloudTimer) clearInterval(cloudTimer);
       if (localTimer) clearInterval(localTimer);
       if (noticeTimer) clearTimeout(noticeTimer);
