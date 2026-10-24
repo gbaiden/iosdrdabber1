@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+### New
+- Local remote control on the desktop app. Turn on Local in Social > Profile > Advanced and the app serves your rig's state and takes commands on your own computer, with no key and nothing going through the cloud. Overlays, scripts, Stream Deck and Home Assistant on the same computer or network can read and control the rig straight away. It has no daily limit, and it's faster since it's all on your own machine. Remote control now has two separate switches, Local and Cloud, both off until you turn them on.
+- Dark and tinted app icons on iPhone and Android. The icon follows your home screen: a dark version for dark mode, and a tinted one that matches your accent colour or an Android themed icon pack. The light icon now has black whiskers so it reads on a pale background.
+
+### Changed
+- OBS overlays and the Stream Deck plugin are much lighter on the connection. Instead of asking the server for the temperature over and over, they now get an update the moment something changes, so a rig that's just sitting there barely uses anything. The API guide now recommends Local for most setups and keeps Cloud for reaching your rig from away.
+- Stream Deck reads about seven times a second when it's on Local, for a snappier readout.
+- Desktop: the window remembers its size and position between launches.
+
+### Fixed
+- Heavy use of always on overlays no longer runs up the server's data limits.
+
 ## 1.3.5
 
 ### New

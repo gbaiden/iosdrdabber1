@@ -1,6 +1,8 @@
 mod ble;
+mod local_server;
 
 use ble::Ble;
+use local_server::LocalServer;
 use tauri::{Emitter, Manager, State};
 
 // Thin command layer over ble.rs. Names and arguments mirror what
@@ -81,12 +83,26 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // Linux update notice: opens the new .flatpak's download.
         .plugin(tauri_plugin_opener::init())
+        // Window size, position and maximized state, saved on close and put
+        // back on the next launch. Visibility and decorations are left alone
+        // so a stored "hidden" can never start the app invisible.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .setup(|app| {
             let handle = app.handle().clone();
             let sink: ble::Sink = std::sync::Arc::new(move |event, payload| {
                 let _ = handle.emit(event, payload);
             });
             app.manage(Ble::new(sink));
+            // Localhost server for same-machine overlays/scripts (desktop only).
+            app.manage(LocalServer::new(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -99,6 +115,10 @@ pub fn run() {
             ble_read,
             ble_start_notifications,
             ble_stop_notifications,
+            local_server::local_publish_state,
+            local_server::local_configure,
+            local_server::local_command_result,
+            local_server::local_call_count,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

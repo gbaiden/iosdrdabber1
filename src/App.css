@@ -2926,3 +2926,17 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 .remote-status-done { color: #86efac; }
 .remote-status-failed { color: #fca5a5; }
 .remote-status-expired { color: var(--faint); }
+
+/* Remote access: Local + Cloud switches, each with a usage count (variant D). */
+.ra-row { align-items: center; }
+.ra-left { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ra-lab { font-size: 13px; font-weight: 600; color: var(--text); }
+.ra-count {
+  font-family: var(--mono); font-size: 12px; color: var(--faint);
+  white-space: nowrap;
+}
+.ra-count .ra-num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ra-count.inf .ra-num { color: #86efac; }
+.ra-count.warn .ra-num { color: #fbbf24; }
+.ra-count.crit .ra-num { color: #f43f5e; }
+.remote-local-how { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }

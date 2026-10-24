@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { formatError } from "../services/socialError";
 import { timeAgo } from "../services/socialProfiles";
-import { readRemoteEnabled, writeRemoteEnabled, REMOTE_EVENT } from "../remote/enabled";
+import { readCloudEnabled, writeCloudEnabled, readLocalEnabled, writeLocalEnabled, REMOTE_EVENT } from "../remote/enabled";
+import { localControlAvailable, localToken, localCallCount } from "../services/localServer";
 import { describe } from "../remote/executor";
 import type { RemoteKey, RemoteCommand, Scope } from "../remote/remoteService";
 import { openApiExtra, API_PRICE } from "../services/bmc";
@@ -26,10 +27,15 @@ const SCOPE_LABEL: Record<Scope, string> = { read: "Read only", settings: "Setti
 
 const ACK_KEY = "switch2_remote_ack";
 const readAck = () => { try { return localStorage.getItem(ACK_KEY) === "1"; } catch { return false; } };
+const DAILY_LIMIT = 500;
 
 export default function SocialRemote() {
   const [ack, setAck] = useState(readAck);
-  const [enabled, setEnabled] = useState(readRemoteEnabled);
+  const [cloudOn, setCloudOn] = useState(readCloudEnabled);
+  const [localOn, setLocalOn] = useState(readLocalEnabled);
+  const localAvail = localControlAvailable();
+  const [usage, setUsage] = useState<number | null>(null);
+  const [localCalls, setLocalCalls] = useState(0);
   const [keys, setKeys] = useState<RemoteKey[]>([]);
   const [activity, setActivity] = useState<RemoteCommand[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,10 +53,39 @@ export default function SocialRemote() {
   const [stillLocked, setStillLocked] = useState(false);
 
   useEffect(() => {
-    const on = () => setEnabled(readRemoteEnabled());
+    const on = () => { setCloudOn(readCloudEnabled()); setLocalOn(readLocalEnabled()); };
     window.addEventListener(REMOTE_EVENT, on);
     return () => window.removeEventListener(REMOTE_EVENT, on);
   }, []);
+
+  // Cloud usage today (part34), while access is unlocked. Re-checks on toggle
+  // and every 15s so the count tracks commands sent from anywhere.
+  useEffect(() => {
+    if (access !== true) return;
+    let live = true;
+    const tick = async () => {
+      try {
+        const svc = await import("../remote/remoteService");
+        const n = await svc.remoteUsageToday();
+        if (live) setUsage(n);
+      } catch { /* ignore */ }
+    };
+    tick();
+    const id = window.setInterval(tick, 15000);
+    return () => { live = false; clearInterval(id); };
+  }, [access, cloudOn]);
+
+  // Local server call count (desktop only), polled while it's on.
+  useEffect(() => {
+    if (!localAvail) return;
+    let live = true;
+    const tick = async () => {
+      try { const n = await localCallCount(); if (live) setLocalCalls(n); } catch { /* ignore */ }
+    };
+    tick();
+    const id = window.setInterval(tick, 3000);
+    return () => { live = false; clearInterval(id); };
+  }, [localAvail, localOn]);
 
   const refresh = useCallback(async () => {
     const svc = await import("../remote/remoteService");
@@ -95,7 +130,10 @@ export default function SocialRemote() {
   const handleAck = (on: boolean) => {
     setAck(on);
     try { localStorage.setItem(ACK_KEY, on ? "1" : "0"); } catch { /* private mode */ }
-    if (!on && enabled) writeRemoteEnabled(false);
+    if (!on) {
+      if (readCloudEnabled()) writeCloudEnabled(false);
+      if (readLocalEnabled()) writeLocalEnabled(false);
+    }
   };
 
   const handleCreate = () => run(async () => {
@@ -196,20 +234,62 @@ export default function SocialRemote() {
       {error && access !== true && <div className="social-error">{error}</div>}
 
       {access === true && <>
-      {/* ------------------------------------------------------------- switch */}
+      {/* ------------------------------------------------------- remote access */}
       <section className="social-section">
-        <h3 className="social-section-title">Remote control</h3>
-        <div className="social-row">
-          <span className="social-row-label">On for this device</span>
+        <h3 className="social-section-title">Remote access</h3>
+
+        {localAvail && (
+          <>
+            <div className="social-row ra-row">
+              <span className="ra-left">
+                <span className="ra-lab">Local</span>
+                <span className="ra-count inf"><span className="ra-num">{localCalls.toLocaleString()}</span> / &infin;</span>
+              </span>
+              <label className="toggle-switch">
+                <input type="checkbox" checked={localOn} disabled={!ack}
+                  onChange={(e) => writeLocalEnabled(e.target.checked)} />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
+            <p className="social-gate-note">
+              This machine only, over <code>127.0.0.1</code>. No API key: overlays just add{" "}
+              <code>?local=1</code> to the URL. Unlimited calls.
+            </p>
+            {localOn && (
+              <div className="remote-local-how">
+                <code className="remote-code">http://127.0.0.1:8787/state</code>
+                <p className="social-gate-note">
+                  Scripts that <strong>send commands</strong> pass this local token in the
+                  request body; reads don&#39;t need it.
+                </p>
+                <div className="remote-code-row">
+                  <code className="remote-code">{localToken()}</code>
+                  <button className="social-mini-btn" onClick={() => copy(localToken(), "ltok")}>
+                    {copied === "ltok" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="social-row ra-row">
+          <span className="ra-left">
+            <span className="ra-lab">Cloud</span>
+            <span className={"ra-count" + (usage !== null && usage >= DAILY_LIMIT ? " crit" : usage !== null && usage >= DAILY_LIMIT * 0.8 ? " warn" : "")}>
+              <span className="ra-num">{usage === null ? "—" : usage.toLocaleString()}</span> / {DAILY_LIMIT}
+            </span>
+          </span>
           <label className="toggle-switch">
-            <input type="checkbox" checked={enabled} disabled={!ack}
-              onChange={(e) => writeRemoteEnabled(e.target.checked)} />
+            <input type="checkbox" checked={cloudOn} disabled={!ack}
+              onChange={(e) => writeCloudEnabled(e.target.checked)} />
             <span className="toggle-slider"></span>
           </label>
         </div>
         <p className="social-gate-note">
-          Only the device you turn it on for takes commands. Turn it off and every
-          key stops working here straight away.
+          Control from anywhere through the API with a key. Capped at {DAILY_LIMIT} calls a day
+          (commands and state checks), resets at midnight UTC. Turn it off and keys stop working
+          here straight away.
         </p>
       </section>
 

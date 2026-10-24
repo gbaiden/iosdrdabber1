@@ -117,6 +117,7 @@
     <div class="bubble" id="firing"><span class="word">FIRING</span><span class="count" id="count"></span></div>
     <div class="note" id="note"></div>
   </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0"></script>
 <script>
 // ------------------------------------------------------------------ config
 // Reads go straight to the database (supabase/part33), not through the
@@ -129,10 +130,13 @@ const KEY_IN_FILE = "";   // or paste your key here instead of using ?key=
 
 const q = new URLSearchParams(location.search);
 const KEY = (q.get("key") || KEY_IN_FILE).trim();
+const LOCAL = q.get("local") === "1";   // read the desktop app on 127.0.0.1 instead of the cloud
+const LOCAL_PORT = Number(q.get("port")) || 8787;
 const WINDOW = Math.max(20, Math.min(300, Number(q.get("window")) || 60));
 const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
 const DEMO = q.get("demo") === "1";
 const POLL_MS = 1000;
+let lastData = 0;   // last time any state arrived (broadcast or poll); drives the cloud resync backstop
 
 const $ = (id) => document.getElementById(id);
 $("unit").textContent = CELSIUS ? "°C" : "°F";
@@ -180,6 +184,7 @@ function targetNow() { return sim.idleTarget; }
 
 // A real reading.
 function land(r) {
+  lastData = Date.now();
   const s = r.state;
   const live = !!r.online && !!s && !!s.connected && s.temperature > 0;
   if (!live) { sim.live = false; sim.heating = false; sim.reached = false; hist.length = 0; paintText(); return; }
@@ -204,14 +209,20 @@ function land(r) {
 // ------------------------------------------------------------------ api
 async function poll() {
   if (DEMO) return;
-  if (!KEY) { note("Add your key to the URL: obs-cat.html?key=skr_..."); return; }
+  if (!LOCAL && !KEY) { note("Add your key to the URL: obs-cat.html?key=skr_..."); return; }
   try {
-    const r = await fetch(DB + "/rest/v1/rpc/remote_read_state", {
-      method: "POST", cache: "no-store",
-      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_key: KEY }),
-    });
+    const r = LOCAL
+      ? await fetch("http://127.0.0.1:" + LOCAL_PORT + "/state", { cache: "no-store" })
+      : await fetch(DB + "/rest/v1/rpc/remote_read_state", {
+          method: "POST", cache: "no-store",
+          headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_key: KEY }),
+        });
     const data = await r.json().catch(() => ({}));
+    if (LOCAL) {
+      if (!r.ok) { note("Desktop app not reachable on 127.0.0.1:" + LOCAL_PORT + ". Is it running with remote control on?"); return; }
+      note(""); land(data); return;
+    }
     if (r.status === 404) { note("Run supabase/part33-remote-read-state.sql first."); return; }
     if (r.status === 401 || r.status === 403 || /bad key/.test(data.message || "")) { note("That key doesn't work. Check it in the app (Social > Profile > Advanced)."); return; }
     if (!r.ok) { note(data.message || ("Error " + r.status)); return; }
@@ -352,9 +363,44 @@ if (DEMO) {
 }
 
 // ------------------------------------------------------------- go
+// Cloud readers subscribe to the live push channel (part38) and only poll as a
+// backstop when it goes quiet, so a connected rig costs almost no reads. Local
+// polls 127.0.0.1 freely; demo drives itself.
+let sbClient = null, chan = null;
+async function startCloud() {
+  if (!KEY) { note("Add your key to the URL: obs-cat.html?key=skr_..."); return; }
+  poll();   // initial state
+  try {
+    const r = await fetch(DB + "/rest/v1/rpc/remote_channel", {
+      method: "POST", cache: "no-store",
+      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_key: KEY }),
+    });
+    const token = await r.json().catch(() => null);
+    if (r.ok && typeof token === "string" && token && window.supabase) {
+      sbClient = window.supabase.createClient(DB, ANON);
+      chan = sbClient.channel("rig:" + token, { config: { broadcast: { self: false } } });
+      chan.on("broadcast", { event: "state" }, (m) => { note(""); land(m.payload); });
+      chan.subscribe();
+    }
+  } catch { /* fall back to the resync poll below */ }
+  // Only reads when the push has gone quiet (app offline, or realtime
+  // unavailable); normal operation costs ~no reads.
+  setInterval(() => {
+    if (document.hidden) return;
+    if (Date.now() - lastData > 25000) poll();
+  }, 15000);
+}
+
 resize();
-poll();
-setInterval(poll, POLL_MS);
+if (DEMO) {
+  // the demo block above drives land()
+} else if (LOCAL) {
+  poll();
+  setInterval(poll, POLL_MS);   // localhost is free
+} else {
+  startCloud();
+}
 requestAnimationFrame(frame);
 </script>
 </body>

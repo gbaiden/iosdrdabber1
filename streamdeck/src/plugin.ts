@@ -177,9 +177,16 @@ const numberOf = (s: Settings) => Math.min(5, Math.max(1, Number(s.profile) || 1
 
 // ------------------------------------------------------------------ start
 
-streamDeck.settings.onDidReceiveGlobalSettings<{ apiKey?: string }>((ev) => rig.setKey(ev.settings.apiKey));
+type Global = { apiKey?: string; local?: boolean; localPort?: number; localToken?: string };
+
+streamDeck.settings.onDidReceiveGlobalSettings<Global>((ev) => {
+  rig.setLocal(!!ev.settings.local, ev.settings.localPort, ev.settings.localToken);
+  rig.setKey(ev.settings.apiKey);
+});
 streamDeck.actions.registerAction(new RigAction());
 streamDeck.actions.registerAction(new ProfileAction());
 
 await streamDeck.connect();
-rig.setKey((await streamDeck.settings.getGlobalSettings<{ apiKey?: string }>()).apiKey);
+const g = await streamDeck.settings.getGlobalSettings<Global>();
+rig.setLocal(!!g.local, g.localPort, g.localToken);
+rig.setKey(g.apiKey);

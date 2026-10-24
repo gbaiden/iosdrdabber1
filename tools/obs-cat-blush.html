@@ -167,6 +167,21 @@
     100% { transform: translate(calc(var(--u) * var(--x)), calc(var(--u) * var(--y))) scale(1.5); opacity: 0; }
   }
 
+  /* steam out of the sides of his ears as he gets close */
+  .steam { position: absolute; left: 0; top: calc(var(--u) * 20); width: calc(var(--u) * 100); height: calc(var(--u) * 100); pointer-events: none; overflow: visible; }
+  .steam i {
+    position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform, opacity;
+    width: calc(var(--u) * var(--s)); height: calc(var(--u) * var(--s));
+    margin: calc(var(--u) * var(--s) * -0.5) 0 0 calc(var(--u) * var(--s) * -0.5);
+    background: radial-gradient(closest-side, rgba(255,255,255,.95), rgba(235,235,240,.7) 55%, rgba(235,235,240,0));
+    animation: steam var(--d) ease-out forwards;
+  }
+  @keyframes steam {
+    0%   { transform: translate(0, 0) scale(0.3); opacity: 0; }
+    15%  { opacity: 1; }
+    100% { transform: translate(calc(var(--u) * var(--x)), calc(var(--u) * var(--y))) scale(1.7); opacity: 0; }
+  }
+
   .note {
     position: absolute; left: 4%; right: 4%; top: 30%; display: none; text-align: center; padding: 10px;
     background: rgba(0,0,0,0.75); color: #fff; border-radius: 10px; font-size: 14px;
@@ -188,10 +203,12 @@
       <div class="prof" id="profile"></div>
       <span id="target"></span>
     </div>
+    <div class="steam" id="steam"></div>
     </div>
     <div class="boom" id="boom"></div>
     <div class="note" id="note"></div>
   </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0"></script>
 <script>
 // ------------------------------------------------------------------ config
 // Reads go straight to the database (supabase/part33), not through the
@@ -204,10 +221,13 @@ const KEY_IN_FILE = "";   // or paste your key here instead of using ?key=
 
 const q = new URLSearchParams(location.search);
 const KEY = (q.get("key") || KEY_IN_FILE).trim();
+const LOCAL = q.get("local") === "1";   // read the desktop app on 127.0.0.1 instead of the cloud
+const LOCAL_PORT = Number(q.get("port")) || 8787;
 const WINDOW = Math.max(20, Math.min(300, Number(q.get("window")) || 60));
 const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
 const DEMO = q.get("demo") === "1";
 const POLL_MS = 1000;
+let lastData = 0;   // last state time (broadcast or poll); drives the cloud resync backstop
 const BOOM = q.get("boom") !== "0";
 
 const $ = (id) => document.getElementById(id);
@@ -256,6 +276,7 @@ function targetNow() { return sim.idleTarget; }
 
 // A real reading.
 function land(r) {
+  lastData = Date.now();
   const s = r.state;
   const live = !!r.online && !!s && !!s.connected && s.temperature > 0;
   if (!live) { sim.live = false; sim.heating = false; sim.reached = false; hist.length = 0; paintText(); return; }
@@ -280,14 +301,20 @@ function land(r) {
 // ------------------------------------------------------------------ api
 async function poll() {
   if (DEMO) return;
-  if (!KEY) { note("Add your key to the URL: obs-cat-blush.html?key=skr_..."); return; }
+  if (!LOCAL && !KEY) { note("Add your key to the URL: obs-cat-blush.html?key=skr_..."); return; }
   try {
-    const r = await fetch(DB + "/rest/v1/rpc/remote_read_state", {
-      method: "POST", cache: "no-store",
-      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_key: KEY }),
-    });
+    const r = LOCAL
+      ? await fetch("http://127.0.0.1:" + LOCAL_PORT + "/state", { cache: "no-store" })
+      : await fetch(DB + "/rest/v1/rpc/remote_read_state", {
+          method: "POST", cache: "no-store",
+          headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_key: KEY }),
+        });
     const data = await r.json().catch(() => ({}));
+    if (LOCAL) {
+      if (!r.ok) { note("Desktop app not reachable on 127.0.0.1:" + LOCAL_PORT + ". Is it running with remote control on?"); return; }
+      note(""); land(data); return;
+    }
     if (r.status === 404) { note("Run supabase/part33-remote-read-state.sql first."); return; }
     if (r.status === 401 || r.status === 403 || /bad key/.test(data.message || "")) { note("That key doesn't work. Check it in the app (Social > Profile > Advanced)."); return; }
     if (!r.ok) { note(data.message || ("Error " + r.status)); return; }
@@ -455,6 +482,36 @@ function explode() {
   }, 1100);
 }
 
+// Steam: starts at 55% of the way to the set temp, builds evenly to full
+// there, flat out while he swells, none while he's blown up.
+const STEAM_START = 0.55, STEAM_RATE = 30;   // puffs per second per ear at full
+const EARS = [{ x: 24, y: 18.5, dir: -1 }, { x: 88.5, y: 20, dir: 1 }];   // outer side of each ear, % of the cat
+let steamAcc = 0, steamLast = performance.now();
+function steam(now) {
+  const dt = Math.min(0.1, (now - steamLast) / 1000); steamLast = now;
+  const gone = kitty.classList.contains("gone") || kitty.classList.contains("back");
+  const power = gone ? 0 : kitty.classList.contains("swell") ? 1.3
+    : heat.exploded ? 0 : Math.max(0, (heat.level - STEAM_START) / (1 - STEAM_START));
+  steamAcc += dt * STEAM_RATE * power;
+  if (!power) steamAcc = 0;
+  while (steamAcc >= 1) {
+    steamAcc -= 1;
+    for (const ear of EARS) puffSteam(ear, Math.min(1.3, power));
+  }
+  requestAnimationFrame(steam);
+}
+function puffSteam(ear, power) {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const e = document.createElement("i");
+  e.style.left = ear.x + "%"; e.style.top = ear.y + "%";
+  e.style.setProperty("--s", rnd(7, 12) * (0.75 + power * 0.6));
+  e.style.setProperty("--x", ear.dir * rnd(12, 20) * (0.8 + power * 0.4));
+  e.style.setProperty("--y", -rnd(2, 9));
+  e.style.setProperty("--d", rnd(0.9, 1.3) + "s");
+  $("steam").appendChild(e);
+  setTimeout(() => e.remove(), 1500);
+}
+
 function burst() {
   const boom = $("boom"), rnd = (a, b) => a + Math.random() * (b - a);
   boom.innerHTML = "";
@@ -527,10 +584,43 @@ if (DEMO) {
 }
 
 // ------------------------------------------------------------- go
+// Cloud readers subscribe to the live push channel (part38) and only poll as a
+// backstop when it goes quiet. Local polls 127.0.0.1 freely; demo drives itself.
+let sbClient = null, chan = null;
+async function startCloud() {
+  if (!KEY) { note("Add your key to the URL: ?key=skr_..."); return; }
+  poll();
+  try {
+    const r = await fetch(DB + "/rest/v1/rpc/remote_channel", {
+      method: "POST", cache: "no-store",
+      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_key: KEY }),
+    });
+    const token = await r.json().catch(() => null);
+    if (r.ok && typeof token === "string" && token && window.supabase) {
+      sbClient = window.supabase.createClient(DB, ANON);
+      chan = sbClient.channel("rig:" + token, { config: { broadcast: { self: false } } });
+      chan.on("broadcast", { event: "state" }, (m) => { note(""); land(m.payload); });
+      chan.subscribe();
+    }
+  } catch { /* fall back to the resync poll below */ }
+  setInterval(() => {
+    if (document.hidden) return;
+    if (Date.now() - lastData > 25000) poll();
+  }, 15000);
+}
+
 resize();
-poll();
-setInterval(poll, POLL_MS);
+if (DEMO) {
+  // the demo block above drives land()
+} else if (LOCAL) {
+  poll();
+  setInterval(poll, POLL_MS);   // localhost is free
+} else {
+  startCloud();
+}
 requestAnimationFrame(frame);
+requestAnimationFrame(steam);
 </script>
 </body>
 </html>
