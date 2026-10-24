@@ -208,6 +208,7 @@
     <div class="boom" id="boom"></div>
     <div class="note" id="note"></div>
   </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0"></script>
 <script>
 // ------------------------------------------------------------------ config
 // Reads go straight to the database (supabase/part33), not through the
@@ -226,6 +227,7 @@ const WINDOW = Math.max(20, Math.min(300, Number(q.get("window")) || 60));
 const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
 const DEMO = q.get("demo") === "1";
 const POLL_MS = 1000;
+let lastData = 0;   // last state time (broadcast or poll); drives the cloud resync backstop
 const BOOM = q.get("boom") !== "0";
 
 const $ = (id) => document.getElementById(id);
@@ -274,6 +276,7 @@ function targetNow() { return sim.idleTarget; }
 
 // A real reading.
 function land(r) {
+  lastData = Date.now();
   const s = r.state;
   const live = !!r.online && !!s && !!s.connected && s.temperature > 0;
   if (!live) { sim.live = false; sim.heating = false; sim.reached = false; hist.length = 0; paintText(); return; }
@@ -581,9 +584,41 @@ if (DEMO) {
 }
 
 // ------------------------------------------------------------- go
+// Cloud readers subscribe to the live push channel (part38) and only poll as a
+// backstop when it goes quiet. Local polls 127.0.0.1 freely; demo drives itself.
+let sbClient = null, chan = null;
+async function startCloud() {
+  if (!KEY) { note("Add your key to the URL: ?key=skr_..."); return; }
+  poll();
+  try {
+    const r = await fetch(DB + "/rest/v1/rpc/remote_channel", {
+      method: "POST", cache: "no-store",
+      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_key: KEY }),
+    });
+    const token = await r.json().catch(() => null);
+    if (r.ok && typeof token === "string" && token && window.supabase) {
+      sbClient = window.supabase.createClient(DB, ANON);
+      chan = sbClient.channel("rig:" + token, { config: { broadcast: { self: false } } });
+      chan.on("broadcast", { event: "state" }, (m) => { note(""); land(m.payload); });
+      chan.subscribe();
+    }
+  } catch { /* fall back to the resync poll below */ }
+  setInterval(() => {
+    if (document.hidden) return;
+    if (Date.now() - lastData > 25000) poll();
+  }, 15000);
+}
+
 resize();
-poll();
-setInterval(poll, POLL_MS);
+if (DEMO) {
+  // the demo block above drives land()
+} else if (LOCAL) {
+  poll();
+  setInterval(poll, POLL_MS);   // localhost is free
+} else {
+  startCloud();
+}
 requestAnimationFrame(frame);
 requestAnimationFrame(steam);
 </script>
