@@ -1,5 +1,5 @@
 <h1>Remote control API</h1>
-<p class="lede-s">Control your own Switch 2 or Switch Go from a script, Home Assistant, OBS, or anything else that can send a web request.</p>
+<p class="lede-s">Control your own Switch 2 or Switch Go from a script, Home Assistant, OBS, Stream Deck, or anything else that can send a web request.</p>
 
 <p>The API doesn't talk to the rig directly. Your command goes to the app on your phone or computer, and the app sends it to the rig. So the app has to be open and connected, with remote control turned on. Every command follows the same rules as the buttons in the app. If a button would be greyed out, the command gets refused.</p>
 
@@ -7,24 +7,53 @@
   <p><strong>This is for people who know what they're doing.</strong> A key that can fire will heat your rig with nobody touching it. Keep keys private, never leave the rig alone while remote control is on, and delete keys you don't use.</p>
 </div>
 
-<h2 id="setup">Setup</h2>
-<ol>
-  <li>In the app, go to <strong>Social</strong>, then <strong>Profile</strong>, then <strong>Advanced</strong>.</li>
-  <li>Read the warning and tick the box.</li>
-  <li>Unlock API access, a one time $5 on Buy Me a Coffee. The Advanced tab shows your friend code and a Buy button. Paste the code when Buy Me a Coffee asks for it, then come back and tap <strong>Check</strong>. The API is in early access beta, and once it's out of beta, read only access (for things like OBS overlays) may become free.</li>
-  <li>Turn on <strong>On for this device</strong>. Only that phone or computer will take commands.</li>
-  <li>Make a key and copy it. You only see it once.</li>
-</ol>
+<h2 id="which">Two ways in. Use Local for most things.</h2>
+<p>There are two ways to reach your rig, and for most setups you want <strong>Local</strong>.</p>
+<table>
+  <tr><th></th><th>Local</th><th>Cloud</th></tr>
+  <tr><td>Reaches the rig</td><td>From the same computer, or anywhere on the same network.</td><td>From anywhere, even off your network.</td></tr>
+  <tr><td>Needs a key</td><td>No. Reads are open, commands use a short local token.</td><td>Yes, an API key.</td></tr>
+  <tr><td>Speed</td><td>As fast as you want. It's your own machine.</td><td>Fine for the odd command.</td></tr>
+  <tr><td>Limits</td><td>None.</td><td>500 calls a day.</td></tr>
+  <tr><td>Where it runs</td><td>Desktop app (Windows, Mac, Linux).</td><td>Any app with remote control on.</td></tr>
+</table>
+<p><strong>Same computer or same network, use Local. Somewhere else, use Cloud.</strong> An always on overlay, a stream graph, a Stream Deck, or a Home Assistant box on your own network should almost always be on Local. It's free, it's instant, and nothing leaves your machine. Reach for Cloud only when you actually need to control the rig from somewhere else.</p>
 
-<p>Keys come in three levels. Give each thing the lowest one it needs.</p>
+<p>Both start off. Turn on the one you need in <strong>Social</strong>, then <strong>Profile</strong>, then <strong>Advanced</strong>. There are two switches there now, <strong>Local</strong> and <strong>Cloud</strong>. Unlocking API access, a one time $5 on Buy Me a Coffee, covers both. The Advanced tab shows your friend code and a Buy button; paste the code when Buy Me a Coffee asks for it, then come back and tap <strong>Check</strong>.</p>
+
+<h2 id="local">Local (recommended)</h2>
+<p>Turn on <strong>Local</strong> in the Advanced tab on your desktop app. The app runs a small web server on your own machine at:</p>
+<pre>http://127.0.0.1:8787</pre>
+<p>The Advanced tab shows this address and a <strong>local token</strong> with a copy button. Reading state needs nothing. The token is only for sending commands.</p>
+
+<h3>Reading state, no key</h3>
+<pre>curl http://127.0.0.1:8787/state</pre>
+<p>You get back the same thing as the cloud state read below. Read it as often as you like.</p>
+<p>For an overlay or any of the browser pages below, you don't paste a key at all. Just add <code>?local=1</code> to the address:</p>
+<pre>obs-cat.html?local=1
+obs-temp-graph.html?local=1</pre>
+<p><code>?local=1</code> is the key for local. There's nothing else to enter. The page reads <code>http://127.0.0.1:8787/state</code> on your own machine.</p>
+
+<h3>Sending a command, token in the body</h3>
+<pre>curl -X POST http://127.0.0.1:8787/command \
+  -H "Content-Type: application/json" \
+  -d '{"token": "lsk_yourtoken", "action": "set_temperature", "args": {"temp": 420}}'</pre>
+<p>The token goes in the body, not a header. You get <code>{"ok": true}</code> if it worked, or <code>{"ok": false, "error": "..."}</code> with the reason in the same words the app would use. The actions and the rules are exactly the same as Cloud, see <a href="#commands">the command list</a>.</p>
+
+<h3>From another device on your network</h3>
+<p>The server also answers other devices on the same network, so a phone or a second computer can read <code>http://&lt;the app computer's address&gt;:8787/state</code> and send commands the same way. For example, your phone runs the app and your PC runs the OBS overlay, both at home, with no key and no cloud in between.</p>
+
+<h2 id="cloud">Cloud (reach it from anywhere)</h2>
+<p>Turn on <strong>Cloud</strong> in the Advanced tab, then make a key. Keys come in three levels. Give each thing the lowest one it needs.</p>
 <table>
   <tr><th>Level</th><th>Can do</th></tr>
   <tr><td>Read only</td><td>See the rig's state.</td></tr>
   <tr><td>Settings</td><td>Change temps, modes, hold time, curves, lights and settings. Can stop a session, can't start one.</td></tr>
   <tr><td>Settings + Fire</td><td>All of that, plus start a session and add time.</td></tr>
 </table>
+<p>You only see a key once.</p>
 
-<h2 id="basics">Address and key</h2>
+<h3 id="basics">Address and key</h3>
 <p>Every request goes to:</p>
 <pre>https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api</pre>
 <p>Send your key in a header:</p>
@@ -37,10 +66,10 @@
   <tr><td><code>GET /v1/commands/{id}</code></td><td>Check on a command you sent earlier.</td></tr>
 </table>
 
-<h2 id="state">Reading the state</h2>
+<h3 id="state">Reading the state</h3>
 <pre>curl https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/state \
   -H "Authorization: Bearer skr_yourkeyhere"</pre>
-<p>You get back something like this. <code>online</code> is false when the app is closed or hasn't checked in for 15 seconds, and <code>state</code> is null then.</p>
+<p>You get back something like this. <code>online</code> is false when the app is closed or hasn't checked in for a while, and <code>state</code> is null then.</p>
 <pre>{
   "online": true,
   "remote_enabled": true,
@@ -69,17 +98,21 @@
     "auto_off": 15
   }
 }</pre>
-<p>Temps are always in °F. The app sends a fresh copy about every second.</p>
+<p>Temps are always in °F.</p>
 
-<h3>Reading it often</h3>
-<p>If you read the state more than every few seconds, like an overlay or a dashboard, use this instead. It returns exactly the same thing, but it reads straight from the database, so it's lighter on the server.</p>
+<h3>Reading it often without using your calls</h3>
+<p>If you want live state for an overlay or a dashboard, don't poll <code>GET /v1/state</code>, that uses up your 500 a day. There are two better ways, and neither counts against your daily calls.</p>
+<p><strong>Live push.</strong> The app pushes the state the moment something changes, with a quiet heartbeat every 20 seconds. Instead of asking over and over, you subscribe once and the updates come to you. Ask for your channel name with your key, then listen on it. This is what the overlays below do, so a rig that's just sitting there costs almost nothing. The overlays only fall back to a read if the push goes quiet for about 25 seconds. If you're writing your own overlay, the overlay files are the working example to copy.</p>
+<p><strong>One read from the database.</strong> For a single read, or as a fallback, call this. It returns exactly the same thing as <code>GET /v1/state</code>, straight from the database, so it's light on the server.</p>
 <pre>curl -X POST https://rvhzqvhigfseqgtpkmhl.supabase.co/rest/v1/rpc/remote_read_state \
   -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc" \
   -H "Content-Type: application/json" \
   -d '{"p_key": "skr_yourkeyhere"}'</pre>
 <p>That long <code>apikey</code> is the server's public key, the same for everyone. Your own key goes in <code>p_key</code>.</p>
+<p>If you ever find yourself polling this once a second, that's the sign to use <a href="#local">Local</a> for that thing instead.</p>
 
 <h2 id="commands">Sending a command</h2>
+<p>This is the cloud version. For local, it's the same <code>action</code> and <code>args</code>, sent to <code>http://127.0.0.1:8787/command</code> with your token in the body (see <a href="#local">Local</a>).</p>
 <pre>curl -X POST https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/command \
   -H "Authorization: Bearer skr_yourkeyhere" \
   -H "Content-Type: application/json" \
@@ -87,7 +120,7 @@
 <p>The request waits until the app has run it, usually well under a second. If it worked, you get <code>"status": "done"</code> and the rig's state afterwards in <code>result</code>. If the app said no, you get <code>"status": "failed"</code> and the reason in <code>error</code>, in the same words the app would use.</p>
 
 <h3>Every command</h3>
-<p>Anything marked "profile?" works on the active profile if you leave it out, or on profile 1 to 5 if you include it.</p>
+<p>Anything marked "profile?" works on the active profile if you leave it out, or on profile 1 to 5 if you include it. These are the same on Local and Cloud.</p>
 <table class="cmds">
   <tr><th>Action</th><th>Args</th><th>Key</th><th>Refused when</th></tr>
   <tr><td><code>start</code></td><td></td><td>Fire</td><td>Already heating just returns <code>already: true</code>.</td></tr>
@@ -118,7 +151,7 @@
 ]}}</pre>
 <p>Times are seconds since the session started, not the length of each step. The first point is at 0, points are at least 1 second apart, and the last one can't be past 90. The heater warms up at most 10°F a second and cools at most 3°F a second, so a curve that asks for more is refused. Same rules as the curve editor in the app. Sending a curve also switches that profile to Custom.</p>
 
-<h2 id="responses">What you get back</h2>
+<h2 id="responses">What you get back from cloud commands</h2>
 <table>
   <tr><th>Code</th><th>Means</th></tr>
   <tr><td>200</td><td>Done.</td></tr>
@@ -131,24 +164,36 @@
   <tr><td>429</td><td>Too many requests, or the account used its 500 calls for the day. Wait the number of seconds in <code>Retry-After</code>.</td></tr>
   <tr><td>504</td><td>The app never picked it up. It was dropped, not saved for later.</td></tr>
 </table>
+<p>Local answers more simply: <code>{"ok": true}</code> or <code>{"ok": false, "error": "..."}</code>.</p>
 
 <h2 id="limits">Limits</h2>
+<p><strong>Local has no call limits.</strong> It's your own machine, read and send as much as you like. The limits below are Cloud only.</p>
 <ul>
-  <li>500 API calls a day per account, commands and <code>GET /v1/state</code> together. Resets at midnight UTC. The database read in "Reading it often" doesn't count.</li>
+  <li>500 API calls a day per account, commands and <code>GET /v1/state</code> together. Resets at midnight UTC. Live push and the database read in "Reading it often" don't count.</li>
   <li>30 commands a minute per key.</li>
   <li>5 seconds between <code>start</code> commands.</li>
   <li>10 keys per account.</li>
   <li>If the app doesn't pick up a command within 6 seconds, it's thrown away. A phone that comes back online later never runs old commands.</li>
-  <li>The app shows a note at the top every time a command comes in, and the Advanced tab lists everything from the last 15 minutes. Older commands are deleted.</li>
+  <li>The app shows a note at the top every time a command comes in, and the Advanced tab lists everything from the last 15 minutes.</li>
 </ul>
 
 <h2 id="examples">Examples</h2>
 
 <h3>JavaScript</h3>
-<pre>const API = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api";
-const KEY = "skr_yourkeyhere";
+<pre>// Local, on the same machine as the app, no key:
+async function rigLocal(action, args = {}) {
+  const res = await fetch("http://127.0.0.1:8787/command", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: "lsk_yourtoken", action, args }),
+  });
+  return res.json();
+}
 
-async function rig(action, args = {}) {
+// Cloud, from anywhere, with a key:
+const API = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api";
+const KEY = "skr_yourkeyhere";
+async function rigCloud(action, args = {}) {
   const res = await fetch(API + "/v1/command", {
     method: "POST",
     headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
@@ -157,43 +202,33 @@ async function rig(action, args = {}) {
   return res.json();
 }
 
-await rig("set_profile", { profile: 2 });
-await rig("set_temperature", { temp: 480 });</pre>
+await rigLocal("set_profile", { profile: 2 });
+await rigLocal("set_temperature", { temp: 480 });</pre>
 
 <h3>Python</h3>
 <pre>import requests
 
-API = "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api"
-KEY = "skr_yourkeyhere"
-
-r = requests.get(API + "/v1/state", headers={"Authorization": f"Bearer {KEY}"})
-state = r.json()["state"]
+# Local read, no key:
+state = requests.get("http://127.0.0.1:8787/state").json()["state"]
 print(state["temperature"], "°F")</pre>
 
 <h3>Home Assistant</h3>
-<p>Add this to <code>configuration.yaml</code>, then call <code>rest_command.rig_temp</code> from an automation or a button.</p>
+<p>If Home Assistant is on the same network as the app, point it at Local, no key and no daily limit:</p>
 <pre>rest_command:
   rig_temp:
-    url: "https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/command"
+    url: "http://127.0.0.1:8787/command"
     method: post
-    headers:
-      Authorization: "Bearer skr_yourkeyhere"
     content_type: "application/json"
-    payload: '{"action": "set_temperature", "args": {"temp": {{ temp }}}}'
+    payload: '{"token": "lsk_yourtoken", "action": "set_temperature", "args": {"temp": {{ temp }}}}'
 
 sensor:
   - platform: rest
     name: Rig temperature
-    resource: "https://rvhzqvhigfseqgtpkmhl.supabase.co/rest/v1/rpc/remote_read_state"
-    method: POST
-    headers:
-      apikey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc"
-      Content-Type: "application/json"
-    payload: '{"p_key": "skr_yourkeyhere"}'
+    resource: "http://127.0.0.1:8787/state"
     value_template: "{{ value_json.state.temperature if value_json.online else 'unavailable' }}"
     unit_of_measurement: "°F"
-    scan_interval: 10</pre>
-<p>The sensor uses the database read from <a href="#state">Reading the state</a>, so checking every 10 seconds doesn't use up your daily calls.</p>
+    scan_interval: 5</pre>
+<p>Away from your network, use the cloud URLs instead: the <code>rig-api</code> command endpoint with a Bearer key, and the database read for the sensor so checking often doesn't use up your daily calls.</p>
 
 <h3 id="obs">OBS</h3>
 <p><a href="/files/obs-rig-control.py" download>obs-rig-control.py</a> adds hotkeys for Fire, Stop, +10 and profiles 1 to 5, and keeps a text source on your scene showing the live temp. It can also stop the rig when your stream or recording ends.</p>
@@ -201,10 +236,9 @@ sensor:
   <li>OBS needs Python for scripts. Install Python 3.12 (64 bit) from python.org, then in OBS go to <strong>Tools</strong>, <strong>Scripts</strong>, <strong>Python Settings</strong> and point it at the install folder.</li>
   <li>Add a <strong>Text</strong> source to your scene for the readout.</li>
   <li>In <strong>Tools</strong>, <strong>Scripts</strong>, click <strong>+</strong> and pick the file.</li>
-  <li>Paste your key, pick your text source, and set the format if you want.</li>
+  <li>Set it to Local if OBS is on the same machine as the app, otherwise paste a cloud key. For a readout only, Local or a Read only key is enough; Fire and +10 need Settings + Fire.</li>
   <li>Set the hotkeys in <strong>Settings</strong>, <strong>Hotkeys</strong>. Search for "Rig".</li>
 </ol>
-<p>Use a Read only key if you just want the readout. The hotkeys for Fire and +10 need a Settings + Fire key.</p>
 
 <h2 id="openapi">For tools that read OpenAPI</h2>
-<p>The whole API in the OpenAPI format, for tools like Postman that can import it: <a href="https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/openapi.json" target="_blank" rel="noopener">openapi.json</a>. No key needed for that one.</p>
+<p>The whole cloud API in the OpenAPI format, for tools like Postman that can import it: <a href="https://rvhzqvhigfseqgtpkmhl.supabase.co/functions/v1/rig-api/v1/openapi.json" target="_blank" rel="noopener">openapi.json</a>. No key needed for that one.</p>
