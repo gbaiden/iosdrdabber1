@@ -14,6 +14,22 @@
 -- are rare, and is itself bounded: once over the limit a reader is refused
 -- before any write.
 
+-- remote_usage is created by part34. Recreate it if missing so part39 can run
+-- standalone and in any order (no-op when part34 already made it). Keep the
+-- schema identical to part34 so the two never disagree.
+create table if not exists public.remote_usage (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  day     date not null default (now() at time zone 'utc')::date,
+  calls   int  not null default 0,
+  primary key (user_id, day)
+);
+alter table public.remote_usage enable row level security;
+drop policy if exists remote_usage_select on public.remote_usage;
+create policy remote_usage_select on public.remote_usage for select using (user_id = auth.uid());
+revoke all on public.remote_usage from anon, authenticated;
+grant select on public.remote_usage to authenticated;
+grant all on public.remote_usage to service_role;
+
 alter table public.remote_usage add column if not exists reads int not null default 0;
 
 create or replace function public.remote_read_state(p_key text)
