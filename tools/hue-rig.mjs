@@ -133,13 +133,16 @@ import { stdin, stdout } from 'node:process';
 // web app and the OBS overlays ship with); your rig key is what unlocks it.
 // These are safe to have in the file.
 const DB   = 'https://rvhzqvhigfseqgtpkmhl.supabase.co';
-// RIG_LOCAL=1 reads the desktop app on 127.0.0.1 (no cloud request, no key).
-const LOCAL = process.env.RIG_LOCAL === '1';
+// Local vs cloud is chosen in `setup` and saved as secrets.mode. RIG_LOCAL=1
+// forces local without setup, handy for a quick test.
+function isLocal() { return process.env.RIG_LOCAL === '1' || (secrets && secrets.mode === 'local'); }
 const LOCAL_PORT = Number(process.env.RIG_PORT) || 8787;
 const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc';
 
 const SECRETS_PATH = new URL('./hue-rig.secrets.json', import.meta.url);
-const POLL_MS = 1000; // the app publishes the rig's state every second
+// Local is the user's own machine (unlimited), so poll fast; cloud reads are
+// throttled server-side (part40, ~5s) so poll gently there to avoid 429s.
+const pollMs = () => isLocal() ? 1000 : 6000;
 
 if (typeof fetch !== 'function') {
   console.error('Your Node is too old. Install Node 18 or newer from https://nodejs.org');
@@ -167,7 +170,7 @@ function needSecrets() {
 // state is null unless the app is open, connected, with remote control on.
 async function readRigEnvelope() {
   needSecrets();
-  const res = LOCAL
+  const res = isLocal()
     ? await fetch('http://127.0.0.1:' + LOCAL_PORT + '/state')
     : await fetch(DB + '/rest/v1/rpc/remote_read_state', {
         method: 'POST',
@@ -282,7 +285,7 @@ async function watch(name) {
     } catch (e) {
       log('(waiting)', e.message);
     }
-    await sleep(POLL_MS);
+    await sleep(pollMs());
   }
 }
 
@@ -319,8 +322,13 @@ async function setup() {
   const ask = async (q, d) => (await rl.question(d ? `${q} [${d}]: ` : `${q}: `)).trim() || d || '';
   console.log('\n=== Setup ===\n');
 
-  const rigKey = await ask('Your rig API key (starts with skr_, Read access is fine)');
-  if (!/^skr_[A-Za-z0-9]{20,64}$/.test(rigKey)) { console.log('That does not look like an skr_ key. Run setup again.'); rl.close(); return; }
+  const where = (await ask('Read the rig from Local (this machine, no key) or Cloud (API key)?', 'local')).toLowerCase();
+  let mode = 'local', rigKey = '';
+  if (where.startsWith('c')) {
+    mode = 'cloud';
+    rigKey = await ask('Your rig API key (starts with skr_, Read access is fine)');
+    if (!/^skr_[A-Za-z0-9]{20,64}$/.test(rigKey)) { console.log('That does not look like an skr_ key. Run setup again.'); rl.close(); return; }
+  }
 
   console.log('\n--- Hue bridge ---');
   let bridgeIp = '';
@@ -351,9 +359,14 @@ async function setup() {
   const pick = await ask('Which light numbers to use? comma separated, or "all"', 'all');
   const lightIds = pick.toLowerCase() === 'all' ? Object.keys(lights) : pick.split(',').map(s => s.trim()).filter(Boolean);
 
-  await saveSecrets({ rigKey, bridgeIp, appKey, lightIds });
+  await saveSecrets(mode === 'cloud'
+    ? { mode, rigKey, bridgeIp, appKey, lightIds }
+    : { mode, bridgeIp, appKey, lightIds });
   rl.close();
-  console.log('\nSaved to hue-rig.secrets.json. Try:  node hue-rig.mjs test\n');
+  console.log(mode === 'local'
+    ? `\nSaved (Local). Reads http://127.0.0.1:${LOCAL_PORT} with no key; make sure the app is running with Local on.`
+    : '\nSaved (Cloud).');
+  console.log('Saved to hue-rig.secrets.json. Try:  node hue-rig.mjs test\n');
 }
 
 // ---- command router --------------------------------------------------------
