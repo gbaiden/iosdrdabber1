@@ -15,7 +15,7 @@ const API = `${DB}/functions/v1/rig-api`;
 const ANON =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc";
 
-const POLL_MS = 1000;
+const POLL_MS = 5000;        // cloud reads are throttled server-side (part40); poll gently
 const LOCAL_POLL_MS = 150;   // local is the user's own machine over 127.0.0.1; poll fast
 
 export interface ProfileInfo {

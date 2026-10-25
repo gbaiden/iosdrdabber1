@@ -124,11 +124,16 @@ database read only if the push goes quiet (about 25s).
 with `apikey: <anon key>` and body `{"p_key": "skr_..."}` returns the same
 thing as `GET /v1/state`, straight from the database (`supabase/part33`). Use
 it for a one-off read, or as the fallback when you're not set up for push.
-There's a generous daily backstop (50,000 reads) that only a misbehaving
-poller would ever hit.
+
+**This path is throttled per account** (`supabase/part40`): at most one served
+read every few seconds, plus a daily backstop. Go over and you get a small
+`429` with a `retry_after` instead of the state — the read isn't served. Push
+overlays never hit this (they read only on connect and the rare resync); a
+tight poll loop will. That throttle is deliberate:
 
 > If you find yourself reaching for a 1-second poll loop against the cloud,
-> that's the signal to switch that thing to **Local** instead.
+> that's the signal to switch that thing to **Local** instead. Local has no
+> limits; the cloud read path is capped on purpose.
 
 ### Actions
 
@@ -175,7 +180,10 @@ the API.
 
 - 500 API calls a day per account (commands and `GET /v1/state` together),
   reset at midnight UTC (`supabase/part34`). Push and the database read don't
-  count.
+  count against this.
+- The database read (`remote_read_state`) is itself throttled per account
+  (`supabase/part40`): ~one served read every few seconds and a daily backstop,
+  with a tiny `429` past either. Use push or Local for anything faster.
 - 30 commands a minute per key.
 - 5 seconds between `start` commands per account.
 - 10 live keys per account.

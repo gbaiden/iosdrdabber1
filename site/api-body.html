@@ -109,7 +109,7 @@ obs-temp-graph.html?local=1</pre>
   -H "Content-Type: application/json" \
   -d '{"p_key": "skr_yourkeyhere"}'</pre>
 <p>That long <code>apikey</code> is the server's public key, the same for everyone. Your own key goes in <code>p_key</code>.</p>
-<p>If you ever find yourself polling this once a second, that's the sign to use <a href="#local">Local</a> for that thing instead.</p>
+<p><strong>This read is throttled per account.</strong> You get at most one answer every few seconds, plus a daily cap. Go faster and you get a small "slow down" response instead of the state. Push overlays never notice this, since they only read on connect and the odd resync. A tight poll loop will, and that's on purpose: if you're polling this once a second, use <a href="#local">Local</a> instead, which has no limits.</p>
 
 <h2 id="commands">Sending a command</h2>
 <p>This is the cloud version. For local, it's the same <code>action</code> and <code>args</code>, sent to <code>http://127.0.0.1:8787/command</code> with your token in the body (see <a href="#local">Local</a>).</p>
@@ -169,7 +169,8 @@ obs-temp-graph.html?local=1</pre>
 <h2 id="limits">Limits</h2>
 <p><strong>Local has no call limits.</strong> It's your own machine, read and send as much as you like. The limits below are Cloud only.</p>
 <ul>
-  <li>500 API calls a day per account, commands and <code>GET /v1/state</code> together. Resets at midnight UTC. Live push and the database read in "Reading it often" don't count.</li>
+  <li>500 API calls a day per account, commands and <code>GET /v1/state</code> together. Resets at midnight UTC. Live push and the database read in "Reading it often" don't count against this.</li>
+  <li>The database read is throttled per account on its own: about one served read every few seconds, plus a daily cap, with a small "slow down" response past either. For faster updates use push or Local.</li>
   <li>30 commands a minute per key.</li>
   <li>5 seconds between <code>start</code> commands.</li>
   <li>10 keys per account.</li>
