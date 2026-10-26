@@ -3,16 +3,16 @@
 ## 1.4.0
 
 ### New
-- Local remote control on the desktop app. Turn on Local in Social > Profile > Advanced and the app serves your rig's state and takes commands on your own computer, with no key and nothing going through the cloud. Overlays, scripts, Stream Deck and Home Assistant on the same computer or network can read and control the rig straight away. It has no daily limit, and it's faster since it's all on your own machine. Remote control now has two separate switches, Local and Cloud, both off until you turn them on.
-- Dark and tinted app icons on iPhone and Android. The icon follows your home screen: a dark version for dark mode, and a tinted one that matches your accent colour or an Android themed icon pack. The light icon now has black whiskers so it reads on a pale background.
+- Run your rig straight from your own computer. Flip on Local in Social, Profile, Advanced, and the desktop app can power your OBS overlays, Stream Deck, smart lights, Home Assistant and your own scripts right there on your machine, with nothing going over the internet and no limits. It's faster too, since nothing has to make a round trip to the cloud. There's a separate Cloud switch for reaching your rig when you're away from home, and both start off until you turn one on.
+- App icons that match your phone. On iPhone and Android the icon now follows your home screen, with a dark version for dark mode and a tinted one that matches your accent colour or Android themed icon pack. The regular icon got black whiskers so it stands out on a light background.
 
 ### Changed
-- OBS overlays and the Stream Deck plugin are much lighter on the connection. Instead of asking the server for the temperature over and over, they now get an update the moment something changes, so a rig that's just sitting there barely uses anything. The API guide now recommends Local for most setups and keeps Cloud for reaching your rig from away.
-- Stream Deck reads about seven times a second when it's on Local, for a snappier readout.
-- Desktop: the window remembers its size and position between launches.
+- OBS overlays and the Stream Deck plugin are quicker and much lighter. They update the moment something changes instead of checking over and over, so they react faster and a rig that's just sitting there barely uses any data.
+- Stream Deck feels instant on Local, refreshing several times a second.
+- On desktop, the window opens right where you left it, same size and spot.
 
 ### Fixed
-- Heavy use of always on overlays no longer runs up the server's data limits.
+- Overlays and dashboards left running all day no longer run up data.
 
 ## 1.3.5
 
