@@ -3,7 +3,7 @@
 ## 1.4.0
 
 ### New
-- Run your rig straight from your own computer. Turn on Local in Social > Profile > Advanced for OBS, Stream Deck, smart lights and Home Assistant, with no cloud and no limits. A separate Cloud switch covers being away from home.
+- Run your rig straight from your own computer: faster, no cloud, and no API limits. Turn on Local in Social > Profile > Advanced for OBS, Stream Deck, smart lights and Home Assistant. A separate Cloud switch covers being away from home.
 - Dark and tinted app icons that match your home screen on iPhone and Android.
 
 ### Changed
