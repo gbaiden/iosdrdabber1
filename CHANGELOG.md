@@ -3,16 +3,16 @@
 ## 1.4.0
 
 ### New
-- Run your rig straight from your own computer. Flip on Local in Social, Profile, Advanced, and the desktop app can power your OBS overlays, Stream Deck, smart lights, Home Assistant and your own scripts right there on your machine, with nothing going over the internet and no limits. It's faster too, since nothing has to make a round trip to the cloud. There's a separate Cloud switch for reaching your rig when you're away from home, and both start off until you turn one on.
-- App icons that match your phone. On iPhone and Android the icon now follows your home screen, with a dark version for dark mode and a tinted one that matches your accent colour or Android themed icon pack. The regular icon got black whiskers so it stands out on a light background.
+- Run your rig straight from your own computer. Turn on Local in Social > Profile > Advanced for OBS, Stream Deck, smart lights and Home Assistant, with no cloud and no limits. A separate Cloud switch covers being away from home.
+- Dark and tinted app icons that match your home screen on iPhone and Android.
 
 ### Changed
-- OBS overlays and the Stream Deck plugin are quicker and much lighter. They update the moment something changes instead of checking over and over, so they react faster and a rig that's just sitting there barely uses any data.
-- Stream Deck feels instant on Local, refreshing several times a second.
-- On desktop, the window opens right where you left it, same size and spot.
+- OBS overlays and Stream Deck are faster and much lighter on data.
+- Stream Deck feels instant on Local.
+- The desktop window reopens where you left it.
 
 ### Fixed
-- Overlays and dashboards left running all day no longer run up data.
+- Overlays left running all day no longer run up data.
 
 ## 1.3.5
 
