@@ -115,14 +115,20 @@ Two ways, both uncounted against the 500 a day:
 **Live push (best).** The app pushes state over Supabase Realtime whenever
 something changes, plus a heartbeat every 20s. Subscribe to your channel
 instead of polling. Call `remote_channel` once with your key to get the
-channel name (a token), then join `rig:<token>` and listen for `state` events.
+channel name (a token), then join `rig:<token>`, listen for `state` events, and
+**join the channel's presence** once subscribed (`channel.track({})`). The app
+only broadcasts while at least one reader is present, so a listener that
+doesn't track hears nothing.
 This is what the overlays in `tools/` now do — an idle watched rig costs almost
 nothing because nothing is sent while nothing changes. They fall back to a
 database read only if the push goes quiet (about 25s).
 
 **Database read.** `POST https://<project>.supabase.co/rest/v1/rpc/remote_read_state`
 with `apikey: <anon key>` and body `{"p_key": "skr_..."}` returns the same
-thing as `GET /v1/state`, straight from the database (`supabase/part33`). Use
+thing as `GET /v1/state`, straight from the database (`supabase/part33`).
+The app doesn't write state nobody is reading, so the first read after a quiet
+spell wakes it (`part41`) and may come back `online: false`; reads a few
+seconds later are live, and stay live while you keep reading. Use
 it for a one-off read, or as the fallback when you're not set up for push.
 
 **This path is throttled per account** (`supabase/part40`): at most one served

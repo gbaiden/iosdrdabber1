@@ -599,9 +599,11 @@ async function startCloud() {
     const token = await r.json().catch(() => null);
     if (r.ok && typeof token === "string" && token && window.supabase) {
       sbClient = window.supabase.createClient(DB, ANON);
-      chan = sbClient.channel("rig:" + token, { config: { broadcast: { self: false } } });
+      chan = sbClient.channel("rig:" + token, { config: { broadcast: { self: false }, presence: { key: "overlay-" + Math.random().toString(36).slice(2) } } });
       chan.on("broadcast", { event: "state" }, (m) => { note(""); land(m.payload); });
-      chan.subscribe();
+      // Joining presence is what tells the app someone is watching; it only
+      // broadcasts while a reader is here.
+      chan.subscribe((status) => { if (status === "SUBSCRIBED") chan.track({ at: Date.now() }); });
     }
   } catch { /* fall back to the resync poll below */ }
   setInterval(() => {

@@ -8,6 +8,10 @@
  */
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { getSupabase } from "../services/supabase";
+import { REMOTE_EVENT } from "./enabled";
+
+/** Tell the remote-control hook to re-check whether Cloud has anything to do. */
+const keysChanged = () => window.dispatchEvent(new Event(REMOTE_EVENT));
 
 export type Scope = "read" | "settings" | "fire";
 
@@ -65,6 +69,7 @@ export async function createKey(name: string, scope: Scope): Promise<{ id: strin
     p_hint: key.slice(-4),
   });
   if (error) throw error;
+  keysChanged();
   return { id: data as string, key };
 }
 
@@ -108,6 +113,23 @@ export async function revokeKey(id: string): Promise<void> {
   const sb = await getSupabase();
   const { error } = await sb.rpc("remote_revoke_key", { p_id: id });
   if (error) throw error;
+  keysChanged();
+}
+
+/**
+ * Whether this account has any live API key. With none, nothing can send a
+ * command or read the state through the cloud, so the app does no cloud work
+ * at all, even with the Cloud switch on.
+ */
+export async function hasLiveKey(): Promise<boolean> {
+  const sb = await getSupabase();
+  const { data, error } = await sb
+    .from("remote_api_keys")
+    .select("id")
+    .is("revoked_at", null)
+    .limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
 }
 
 export async function listActivity(limit = 50): Promise<RemoteCommand[]> {
@@ -141,9 +163,10 @@ type Handler = (cmd: RemoteCommand) => Promise<{ ok: true; result: unknown } | {
 /**
  * Listens for this account's new commands and runs each one once.
  *
- * Realtime is the fast path. A sweep for anything still pending runs every
- * few seconds as well, in case a Realtime message was missed (a webview
- * waking up, a flaky connection). remote_claim is atomic and only hands a
+ * Realtime is the only path while it's connected; an idle listener is one
+ * quiet websocket. The table is swept only while the channel is down (a
+ * webview waking up, a flaky connection), and once right after it comes back
+ * to catch anything sent in the gap. remote_claim is atomic and only hands a
  * command over once, and only while it's under 6 seconds old, so the two
  * paths can't run the same command twice or run something stale.
  */
@@ -151,6 +174,8 @@ export async function listen(userId: string, run: Handler): Promise<() => void> 
   const sb = await getSupabase();
   const seen = new Set<string>();
   let stopped = false;
+  let live = false;
+  let timer: number | null = null;
 
   const take = async (id: string) => {
     if (stopped || seen.has(id)) return;
@@ -173,15 +198,6 @@ export async function listen(userId: string, run: Handler): Promise<() => void> 
     });
   };
 
-  const channel: RealtimeChannel = sb
-    .channel(`remote-${userId}`)
-    .on(
-      "postgres_changes",
-      { event: "INSERT", schema: "public", table: "remote_commands", filter: `user_id=eq.${userId}` },
-      (payload) => { void take((payload.new as { id: string }).id); },
-    )
-    .subscribe();
-
   const sweep = async () => {
     if (stopped) return;
     const since = new Date(Date.now() - 6000).toISOString();
@@ -194,14 +210,43 @@ export async function listen(userId: string, run: Handler): Promise<() => void> 
       .limit(10);
     for (const r of (data ?? []) as { id: string }[]) await take(r.id);
   };
-  const timer = window.setInterval(() => { void sweep(); }, 2500);
+
+  const fallback = (on: boolean) => {
+    if (on && timer === null && !stopped) timer = window.setInterval(() => { void sweep(); }, SWEEP_MS);
+    if (!on && timer !== null) { clearInterval(timer); timer = null; }
+  };
+
+  const channel: RealtimeChannel = sb
+    .channel(`remote-${userId}`)
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "remote_commands", filter: `user_id=eq.${userId}` },
+      (payload) => { void take((payload.new as { id: string }).id); },
+    )
+    .subscribe((status) => {
+      if (stopped) return;
+      if (status === "SUBSCRIBED") {
+        fallback(false);
+        if (!live) void sweep(); // anything sent while we were down
+        live = true;
+      } else {
+        live = false;
+        fallback(true);
+      }
+    });
+
+  // Until the first SUBSCRIBED lands, sweep so an early command isn't lost.
+  fallback(true);
 
   return () => {
     stopped = true;
-    clearInterval(timer);
+    fallback(false);
     void sb.removeChannel(channel);
   };
 }
+
+/** How often the table is swept while Realtime is down. */
+const SWEEP_MS = 5000;
 
 /** The daily cloud call cap (part34). Shown next to usage in the Advanced tab. */
 export const DAILY_CALL_LIMIT = 500;

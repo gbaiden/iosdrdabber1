@@ -6,13 +6,19 @@ import { bluetoothService } from "../services";
 import type { ProfileNames } from "../profileNames";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
-// The cloud publish checks for change this often, but only writes to Supabase
-// when something meaningful changed (dirty flag) or the heartbeat is due, so an
-// idle rig costs about one write every CLOUD_HEARTBEAT_MS instead of one a
-// second. Local is the user's own machine over 127.0.0.1 with no quota, so it
-// just publishes fast and unconditionally.
+// Cloud does nothing it doesn't have to. Commands arrive over one quiet
+// Realtime websocket. State goes out only while someone is looking:
+//   - broadcast on rig:<token> while a reader is present on that channel
+//     (overlays track presence), on change plus a heartbeat;
+//   - written to remote_state for WOKEN_MS after a "wake", which part41 sends
+//     when a polling reader (remote_read_state, GET /v1/state) finds it stale.
+// With no reader and no command, an open app costs the backend nothing but
+// the websocket. Local is the user's own machine with no quota, so it just
+// publishes fast and unconditionally.
 const CLOUD_TICK_MS = 1000;
 const CLOUD_HEARTBEAT_MS = 20000;
+const WOKEN_MS = 90000;
+const KEY_RETRY_MS = 60000;
 const LOCAL_PUBLISH_MS = 250;
 
 interface Options {
@@ -39,9 +45,15 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
   const [cloudOn, setCloudOn] = useState(readCloudEnabled);
   const [localOn, setLocalOn] = useState(readLocalEnabled);
   const [notice, setNotice] = useState<string | null>(null);
+  // Whether the account has a live API key. No key, no way in, so no cloud work.
+  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [keyCheck, setKeyCheck] = useState(0);
 
   useEffect(() => {
-    const on = () => { setCloudOn(readCloudEnabled()); setLocalOn(readLocalEnabled()); };
+    const on = () => {
+      setCloudOn(readCloudEnabled()); setLocalOn(readLocalEnabled());
+      setKeyCheck((n) => n + 1);
+    };
     window.addEventListener(REMOTE_EVENT, on);
     window.addEventListener("storage", on);
     return () => {
@@ -53,7 +65,22 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
   const live = useRef(o);
   live.current = o;
 
-  const cloudActive = cloudOn && o.socialOn;
+  const cloudWanted = cloudOn && o.socialOn;
+  const cloudActive = cloudWanted && hasKey === true;
+
+  useEffect(() => {
+    if (!cloudWanted) { setHasKey(null); return; }
+    let gone = false;
+    let retry: number | null = null;
+    const check = () => {
+      import("./remoteService")
+        .then((m) => m.hasLiveKey())
+        .then((k) => { if (!gone) setHasKey(k); })
+        .catch(() => { if (!gone) retry = window.setTimeout(check, KEY_RETRY_MS); });
+    };
+    check();
+    return () => { gone = true; if (retry) clearTimeout(retry); };
+  }, [cloudWanted, keyCheck]);
   const localActive = localOn && o.socialOn;
 
   useEffect(() => {
@@ -93,26 +120,32 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
 
       let svc: typeof import("./remoteService") | null = null;
 
-      // Dirty flag for cloud: only write when the rig's shown state changes, or
-      // the heartbeat is due. Exact temperature and countdown are left out of
-      // the signature (they tick every second while firing); temperature is
-      // bucketed to 2°F so a ramp publishes about every two seconds, not every
-      // degree. An idle rig only emits the heartbeat.
-      let lastSig: string | null = null;
-      let lastCloudAt = 0;
+      // Exact temperature and countdown are left out of the signature (they
+      // tick every second while firing); temperature is bucketed to 2°F so a
+      // ramp sends about every two seconds, not every degree.
       const cloudSig = (s: ReturnType<typeof snap>) => JSON.stringify([
         s.connected, s.heating, Math.round((s.temperature ?? 0) / 2) * 2, s.target_temp,
         s.profile, s.mode, s.light_mode, s.brightness, s.haptic, s.auto_off, s.stealth,
       ]);
+      // Who's looking. viewers: readers present on the push channel. wokenUntil:
+      // a polling reader asked recently. hasPush false means the channel never
+      // came up, so fall back to always writing the table like before.
+      let viewers = 0;
+      let wokenUntil = 0;
+      let hasPush = false;
+      let pushSig: string | null = null, pushAt = 0;
+      let dbSig: string | null = null, dbAt = 0;
+      const due = (sig: string, last: string | null, at: number, now: number, force: boolean) =>
+        force || sig !== last || now - at >= CLOUD_HEARTBEAT_MS;
       const publishCloud = (force = false) => {
+        const now = Date.now();
+        const watched = viewers > 0;
+        const woken = !hasPush || now < wokenUntil;
+        if (!watched && !woken) return;
         const s = snap();
         const sig = cloudSig(s);
-        const now = Date.now();
-        if (!force && sig === lastSig && now - lastCloudAt < CLOUD_HEARTBEAT_MS) return;
-        lastSig = sig; lastCloudAt = now;
-        svc?.publishState(true, s).catch(() => {});
-        // Push the same envelope to subscribed readers (part38).
-        if (broadcastChan) {
+        if (watched && broadcastChan && due(sig, pushSig, pushAt, now, force)) {
+          pushSig = sig; pushAt = now;
           try {
             broadcastChan.send({
               type: "broadcast",
@@ -120,6 +153,10 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
               payload: { online: true, state: s, updated_at: new Date().toISOString() },
             });
           } catch { /* best-effort */ }
+        }
+        if (woken && due(sig, dbSig, dbAt, now, force)) {
+          dbSig = sig; dbAt = now;
+          svc?.publishState(true, s).catch(() => {});
         }
       };
       const publishLocalNow = () => { publishLocal(true, snap()).catch(() => {}); };
@@ -164,11 +201,25 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         try {
           const token = await mod.myChannel();
           if (token && !cancelled) {
-            broadcastChan = sb.channel("rig:" + token, { config: { broadcast: { self: false } } });
-            broadcastChan.subscribe();
-            removeBroadcast = () => { try { sb.removeChannel(broadcastChan!); } catch { /* ignore */ } };
+            const ch = sb.channel("rig:" + token, { config: { broadcast: { self: false }, presence: { key: "app" } } });
+            const count = () => {
+              // The app never tracks itself; everyone present is a reader.
+              const before = viewers;
+              viewers = Object.keys(ch.presenceState()).length;
+              if (viewers > 0 && before === 0) { pushSig = null; publishCloud(true); }
+            };
+            ch.on("presence", { event: "sync" }, count)
+              .on("broadcast", { event: "wake" }, () => {
+                const fresh = Date.now() >= wokenUntil;
+                wokenUntil = Date.now() + WOKEN_MS;
+                if (fresh) { dbSig = null; publishCloud(true); }
+              })
+              .subscribe();
+            broadcastChan = ch;
+            hasPush = true;
+            removeBroadcast = () => { try { sb.removeChannel(ch); } catch { /* ignore */ } };
           }
-        } catch (e) { console.warn("broadcast channel didn't start", e); }
+        } catch (e) { console.warn("push channel didn't start, publishing to the table instead", e); }
         publishCloud(true);
         cloudTimer = window.setInterval(() => publishCloud(), CLOUD_TICK_MS);
         if (userId && !cancelled) {

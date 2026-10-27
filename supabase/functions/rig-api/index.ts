@@ -42,7 +42,8 @@ const SCOPE_RANK = { read: 0, settings: 1, fire: 2 } as const;
 const PER_MINUTE = 30;          // commands per key per minute
 const PER_DAY = 500;            // all API calls per account per day (UTC); part34
 const FIRE_COOLDOWN_MS = 5000;  // between start commands, per account
-const STATE_FRESH_MS = 10000;   // app publishes every second; older than this = offline
+const STATE_FRESH_MS = 45000;   // app heartbeats every 20s while someone is reading; matches part37
+const WAKE_WAIT_MS = 3000;      // after waking the app, how long GET /v1/state waits for fresh state
 const CLAIM_WAIT_MS = 6000;     // matches remote_claim's 6 second window
 const RUN_WAIT_MS = 20000;      // once claimed, how long to wait for the result
 
@@ -59,6 +60,8 @@ export interface Db {
   expire(id: string): Promise<void>;
   /** Counts this call against the account's day and returns the new total. */
   countCall(userId: string): Promise<number>;
+  /** Asks the account's open app to start publishing its state (part41). */
+  wake(userId: string): Promise<void>;
 }
 export interface KeyRow { id: string; user_id: string; name: string; scope: "read" | "settings" | "fire"; revoked_at: string | null; last_used_at?: string | null }
 export interface StateRow { enabled: boolean; state: Record<string, unknown>; updated_at: string }
@@ -121,6 +124,11 @@ export function restDb(url: string, serviceKey: string): Db {
       if (r.status === 404) return 0;
       if (!r.ok) throw new Error(`db ${r.status}: ${await r.text()}`);
       return Number(await r.json()) || 0;
+    },
+    async wake(userId) {
+      // Before part41 there's nothing to wake; the app then publishes anyway.
+      await fetch(base + "rpc/remote_wake", { method: "POST", headers: h, body: JSON.stringify({ p_user: userId }) })
+        .catch(() => {});
     },
   };
 }
@@ -236,8 +244,19 @@ export async function handle(req: Request, db: Db): Promise<Response> {
 
   // ---- state
   if (req.method === "GET" && path === "/v1/state") {
-    const s = await db.state(key.user_id);
-    const online = !!s && s.enabled && Date.now() - Date.parse(s.updated_at) < STATE_FRESH_MS;
+    const fresh = (r: StateRow | null) => !!r && r.enabled && Date.now() - Date.parse(r.updated_at) < STATE_FRESH_MS;
+    let s = await db.state(key.user_id);
+    if (!fresh(s)) {
+      // The app only publishes while someone is reading. Wake it and give it
+      // a moment; if it's closed, this just times out to online:false.
+      await db.wake(key.user_id);
+      const t0 = Date.now();
+      while (!fresh(s) && Date.now() - t0 < WAKE_WAIT_MS) {
+        await sleep(500);
+        s = await db.state(key.user_id);
+      }
+    }
+    const online = fresh(s);
     return json(200, {
       online,
       remote_enabled: !!s?.enabled,
@@ -282,11 +301,9 @@ export async function handle(req: Request, db: Db): Promise<Response> {
       }
     }
 
-    const s = await db.state(key.user_id);
-    if (!s || !s.enabled || Date.now() - Date.parse(s.updated_at) >= STATE_FRESH_MS) {
-      return fail(409, "offline", "The app isn't open with remote control turned on.");
-    }
-
+    // No online pre-check: the app only publishes state while someone reads
+    // it, so a stale state doesn't mean it's closed. An app that isn't
+    // listening simply never claims the command, and it expires below.
     const cmd = await db.insertCommand({ user_id: key.user_id, key_id: key.id, key_name: key.name, action, args });
 
     // Wait for the app. Unclaimed after CLAIM_WAIT_MS = it isn't listening;
@@ -308,6 +325,9 @@ export async function handle(req: Request, db: Db): Promise<Response> {
       if (age > CLAIM_WAIT_MS + RUN_WAIT_MS) break;
     }
     c = c ?? cmd;
+    if (c.status === "expired" && !c.error) {
+      c = { ...c, error: "The app didn't pick this up. It needs to be open, connected to the rig, with Cloud on." };
+    }
     const status = c.status === "done" ? 200 : c.status === "failed" ? 422 : c.status === "running" ? 202 : 504;
     return json(status, publicCommand(c));
   }
@@ -348,9 +368,9 @@ function openapi(server: string) {
           },
           responses: {
             "200": { description: "done" }, "202": { description: "still running" },
-            "403": { description: "key scope too low" }, "409": { description: "app offline" },
+            "403": { description: "key scope too low" },
             "422": { description: "the app refused it (same reason the button would)" },
-            "429": { description: "rate limited, or the account's 500 calls for the day are used up" }, "504": { description: "the app never picked it up" },
+            "429": { description: "rate limited, or the account's 500 calls for the day are used up" }, "504": { description: "the app never picked it up (closed, not connected, or Cloud off)" },
           },
         },
       },
