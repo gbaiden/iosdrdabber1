@@ -80,9 +80,11 @@ export async function createKey(name: string, scope: Scope): Promise<{ id: strin
  */
 export async function hasApiAccess(): Promise<boolean> {
   const sb = await getSupabase();
-  const { data: u } = await sb.auth.getUser();
-  if (!u.user) return false;
-  const { data, error } = await sb.from("api_access").select("user_id").eq("user_id", u.user.id).maybeSingle();
+  // getSession reads the stored session; getUser is a round trip to auth.
+  const { data: s } = await sb.auth.getSession();
+  const uid = s.session?.user.id;
+  if (!uid) return false;
+  const { data, error } = await sb.from("api_access").select("user_id").eq("user_id", uid).maybeSingle();
   if (error) {
     if (error.code === "PGRST205" || error.code === "42P01") return true;
     throw error;
@@ -258,13 +260,14 @@ export const DAILY_CALL_LIMIT = 500;
  */
 export async function remoteUsageToday(): Promise<number> {
   const sb = await getSupabase();
-  const { data: u } = await sb.auth.getUser();
-  if (!u.user) return 0;
+  const { data: s } = await sb.auth.getSession();
+  const uid = s.session?.user.id;
+  if (!uid) return 0;
   const today = new Date().toISOString().slice(0, 10); // UTC date, matches remote_usage.day
   const { data, error } = await sb
     .from("remote_usage")
     .select("calls")
-    .eq("user_id", u.user.id)
+    .eq("user_id", uid)
     .eq("day", today)
     .maybeSingle();
   if (error) {

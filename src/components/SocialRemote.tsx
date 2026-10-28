@@ -58,22 +58,32 @@ export default function SocialRemote() {
     return () => window.removeEventListener(REMOTE_EVENT, on);
   }, []);
 
-  // Cloud usage today (part34), while access is unlocked. Re-checks on toggle
-  // and every 15s so the count tracks commands sent from anywhere.
+  // Cloud usage today (part34). Fetched when this tab opens and again when
+  // the window comes back into focus, never on a timer: people leave the app
+  // open on this tab for days, and a 15s poll cost ~11k requests a day per
+  // install. Skipped entirely while Cloud is off or there are no live keys,
+  // since nothing can be counted then.
+  const liveKeys = keys.length;
   useEffect(() => {
-    if (access !== true) return;
+    if (access !== true || !cloudOn || liveKeys === 0) return;
     let live = true;
-    const tick = async () => {
+    const fetchUsage = async () => {
       try {
         const svc = await import("../remote/remoteService");
         const n = await svc.remoteUsageToday();
         if (live) setUsage(n);
       } catch { /* ignore */ }
     };
-    tick();
-    const id = window.setInterval(tick, 15000);
-    return () => { live = false; clearInterval(id); };
-  }, [access, cloudOn]);
+    const onVisible = () => { if (document.visibilityState === "visible") void fetchUsage(); };
+    void fetchUsage();
+    window.addEventListener("focus", fetchUsage);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", fetchUsage);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [access, cloudOn, liveKeys]);
 
   // Local server call count (desktop only), polled while it's on.
   useEffect(() => {
@@ -277,7 +287,7 @@ export default function SocialRemote() {
           <span className="ra-left">
             <span className="ra-lab">Cloud</span>
             <span className={"ra-count" + (usage !== null && usage >= DAILY_LIMIT ? " crit" : usage !== null && usage >= DAILY_LIMIT * 0.8 ? " warn" : "")}>
-              <span className="ra-num">{usage === null ? "—" : usage.toLocaleString()}</span> / {DAILY_LIMIT}
+              <span className="ra-num">{!cloudOn || liveKeys === 0 ? "0" : usage === null ? "—" : usage.toLocaleString()}</span> / {DAILY_LIMIT}
             </span>
           </span>
           <label className="toggle-switch">
