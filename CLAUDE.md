@@ -517,6 +517,14 @@ readers --remote_read_state(key)--> remote_state   (database read, not an edge c
   API access tab, which can also give/remove access. Removing access (refund
   or admin) deletes the account's live keys via a trigger, so `rig-api` and
   `remote_read_state` needed no changes. Link + price: `src/services/bmc.ts`.
+- **Blocking (part42):** `public.api_gate()` is PostgREST's `db_pre_request`,
+  so it runs before EVERY /rest/v1 call. It 403s (`PT403`) blocked accounts
+  (`blocked_accounts`) and IPs/ranges (`blocked_ips`, cidr), lets service_role
+  through, and logs `seen_ips` on writable requests only. It must never throw
+  by accident (that takes the whole API down), so keep the body wrapped.
+  rig-api checks `api_is_blocked()` itself. Not covered: /auth/v1, Realtime.
+  Admin panel: Blocking tab + Block on Users. Undo: `alter role authenticator
+  reset pgrst.db_pre_request; notify pgrst, 'reload config';`
 - Extras: `tools/` (API tester, OBS overlays incl. the cat), `streamdeck/`
   (Elgato plugin, SDK 2.1.2, needs the createRequire banner in build.mjs),
   `site/files/obs-rig-control.py`.

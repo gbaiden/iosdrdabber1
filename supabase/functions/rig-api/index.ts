@@ -62,6 +62,8 @@ export interface Db {
   countCall(userId: string): Promise<number>;
   /** Asks the account's open app to start publishing its state (part41). */
   wake(userId: string): Promise<void>;
+  /** Whether the account or the caller's IP is blocked in the admin panel (part42). */
+  blocked(userId: string, ip: string | null): Promise<boolean>;
 }
 export interface KeyRow { id: string; user_id: string; name: string; scope: "read" | "settings" | "fire"; revoked_at: string | null; last_used_at?: string | null }
 export interface StateRow { enabled: boolean; state: Record<string, unknown>; updated_at: string }
@@ -124,6 +126,13 @@ export function restDb(url: string, serviceKey: string): Db {
       if (r.status === 404) return 0;
       if (!r.ok) throw new Error(`db ${r.status}: ${await r.text()}`);
       return Number(await r.json()) || 0;
+    },
+    async blocked(userId, ip) {
+      const r = await fetch(base + "rpc/api_is_blocked", { method: "POST", headers: h, body: JSON.stringify({ p_user: userId, p_ip: ip }) });
+      // Before part42 is run there's no block list; don't lock everyone out.
+      if (r.status === 404) return false;
+      if (!r.ok) throw new Error(`db ${r.status}: ${await r.text()}`);
+      return (await r.json()) === true;
     },
     async wake(userId) {
       // Before part41 there's nothing to wake; the app then publishes anyway.
@@ -224,6 +233,10 @@ export async function handle(req: Request, db: Db): Promise<Response> {
   if (!/^skr_[A-Za-z0-9]{20,64}$/.test(raw)) return fail(401, "no_key", "Send your API key as: Authorization: Bearer skr_...");
   const key = await db.keyByHash(await sha256Hex(raw));
   if (!key || key.revoked_at) return fail(401, "bad_key", "That API key doesn't exist or was deleted.");
+
+  // ---- blocked in the admin panel (account or IP), part42
+  const ip = (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "").trim() || null;
+  if (await db.blocked(key.user_id, ip)) return fail(403, "blocked", "This account or network has been blocked.");
   // "Last used" only needs to be roughly right. An overlay reading every
   // second would otherwise write to the database every second for nothing.
   if (!key.last_used_at || Date.now() - Date.parse(key.last_used_at) > 60000) {

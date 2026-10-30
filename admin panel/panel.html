@@ -120,6 +120,19 @@ const dur = (s) => {
 const nameOf = (p) => p ? (p.display_name || 'Anonymous #' + p.anon_number) : '(no profile)';
 const rigType = (t) => t === 'switch2' ? 'Switch 2' : t === 'switchgo' ? 'Switch Go' : t;
 const odd = (s) => /[^\x20-\x7e]/.test(s);
+// "9.9.9.9/32" -> "9.9.9.9"; ranges stay as they are
+const showIp = (ip) => String(ip).replace(/\/(32|128)$/, '');
+const v4 = (ip) => { const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip); return m ? ((+m[1] << 24) | (+m[2] << 16) | (+m[3] << 8) | +m[4]) >>> 0 : null; };
+// Whether a seen address falls inside a blocked entry (IPv4 ranges, exact match otherwise)
+function ipIn(ip, block) {
+  const [net, bits] = String(block).split('/');
+  if (showIp(block) === ip) return true;
+  const a = v4(ip), n = v4(net);
+  if (a === null || n === null || bits === undefined) return false;
+  const mask = Number(bits) === 0 ? 0 : (~0 << (32 - Number(bits))) >>> 0;
+  return ((a & mask) >>> 0) === ((n & mask) >>> 0);
+}
+const ipBlocked = (X, ip) => X.bannedIps.some((b) => ipIn(ip, b));
 
 function table(headers, rows, numCols) {
   numCols = numCols || [];
@@ -154,7 +167,12 @@ function index() {
   for (const d of (D.devices || []).filter((x) => !x.merged_into)) { if (!rigsBy.has(d.user_id)) rigsBy.set(d.user_id, []); rigsBy.get(d.user_id).push(d); }
   const friendsBy = new Map();
   for (const f of D.friendships || []) if (f.status === 'accepted') friendsBy.set(f.user_id, (friendsBy.get(f.user_id) || 0) + 1);
-  return { P, A, S, rigsBy, friendsBy };
+  // part42: IPs each account was seen on (newest first), and the block lists
+  const ipsBy = new Map();
+  for (const r of D.seenIps || []) { if (!ipsBy.has(r.user_id)) ipsBy.set(r.user_id, []); ipsBy.get(r.user_id).push(r); }
+  const bannedAcct = new Map((D.blockedAccounts || []).map((b) => [b.user_id, b]));
+  const bannedIps = (D.blockedIps || []).map((b) => b.ip);
+  return { P, A, S, rigsBy, friendsBy, ipsBy, bannedAcct, bannedIps };
 }
 
 function render() {
@@ -176,6 +194,7 @@ function render() {
     ['rigs', 'Rigs', 0],
     ['blocked', 'Blocked names', 0],
     ['access', 'API access', (D.purchases || []).filter((x) => x.status === 'unmatched').length],
+    ['blocking', 'Blocking', 0],
   ].map(([id, label, badge]) => h('button', { class: tab === id ? 'on' : null, onclick: () => { tab = id; render(); } },
     label, badge ? h('span', { class: 'badge' }, badge) : null)));
   renderMain();
@@ -183,11 +202,11 @@ function render() {
 
 function renderMain() {
   const X = index();
-  const errs = Object.entries(ERR).filter(([k]) => !ACCESS_KEYS.includes(k))
+  const errs = Object.entries(ERR).filter(([k]) => !ACCESS_KEYS.includes(k) && !BLOCK_KEYS.includes(k))
     .map(([k, m]) => h('div', { class: 'errbox' }, "Couldn't load " + k + ': ' + m));
   const view = tab === 'names' ? viewNames(X) : tab === 'users' ? viewUsers(X) : tab === 'rigs' ? viewRigs(X)
-    : tab === 'access' ? viewAccess(X) : viewBlocked();
-  $('main').replaceChildren(...errs, ...view);
+    : tab === 'access' ? viewAccess(X) : tab === 'blocking' ? viewBlocking(X) : viewBlocked();
+  $('main').replaceChildren(...errs, ...view.filter((x) => x != null));
 }
 
 // ---------- name requests ----------
@@ -238,19 +257,29 @@ function viewUsers(X) {
     const a = X.A.get(p.id), rigs = X.rigsBy.get(p.id) || [];
     const lastSync = rigs.map((r) => X.S.get(r.id) && X.S.get(r.id).updated_at).filter(Boolean).sort().pop();
     const chips = FLAGS.filter(([k]) => k in p).map(([k, l]) => h('span', { class: 'chip' + (p[k] ? '' : ' off'), title: k }, l));
+    const banned = X.bannedAcct.has(p.id);
+    const ips = X.ipsBy.get(p.id) || [];
     return [
-      h('div', null, h('div', null, nameOf(p)), h('div', { class: 'muted small', title: p.id }, p.id.slice(0, 8))),
+      h('div', null, h('div', null, nameOf(p), banned ? h('span', { class: 'chip warn', style: 'margin-left:6px' }, 'blocked') : null),
+        h('div', { class: 'muted small', title: p.id }, p.id.slice(0, 8))),
       ago(p.created_at), a ? ago(a.last_sign_in_at) : '—', lastSync ? ago(lastSync) : '—',
       rigs.length, X.friendsBy.get(p.id) || 0, h('div', null, chips),
+      h('div', null, ips.length ? ips.slice(0, 3).map((r) => h('span', {
+        class: 'chip' + (ipBlocked(X, r.ip) ? ' warn' : ''), title: 'last seen ' + ago(r.last_seen) + (ipBlocked(X, r.ip) ? ', blocked' : ''),
+      }, r.ip)) : h('span', { class: 'muted small' }, BLOCK_MISSING() ? '' : 'none yet'),
+        ips.length > 3 ? h('span', { class: 'muted small' }, ' +' + (ips.length - 3)) : null),
       h('div', { style: 'white-space:nowrap' },
         p.display_name ? h('button', { class: 'act', onclick: () => revokeName(p) }, 'Revoke name') : null,
+        BLOCK_MISSING() ? null : banned
+          ? h('button', { class: 'act', onclick: () => unblockUser(p) }, 'Unblock')
+          : h('button', { class: 'act danger', onclick: () => blockUser(p, X) }, 'Block'),
         h('button', { class: 'act danger', onclick: () => deleteUser(p) }, 'Delete')),
     ];
   });
   const orphans = (D.authUsers || []).filter((a) => !X.P.has(a.id)).length;
   return [
     search,
-    table(['User', 'Joined', 'Last sign in', 'Last rig sync', 'Rigs', 'Friends', 'Switches', ''], rows, [4, 5]),
+    table(['User', 'Joined', 'Last sign in', 'Last rig sync', 'Rigs', 'Friends', 'Switches', 'IPs', ''], rows, [4, 5]),
     orphans ? h('p', { class: 'muted small' }, orphans + ' auth account(s) with no profile row (signed up but never finished joining).') : null,
   ];
 }
@@ -474,6 +503,125 @@ function viewBlocked() {
         try { await api('/api/blocked/remove', { pattern: b.pattern }); toast('Removed'); await load(); } catch (e) { toast(e.message, true); }
       } }, 'Remove')])) : h('p', { class: 'muted' }, 'Nothing blocked yet.'),
   ];
+}
+
+// ---------- blocking (part42) ----------
+const BLOCK_KEYS = ['blockedIps', 'blockedAccounts', 'seenIps'];
+const BLOCK_MISSING = () => BLOCK_KEYS.some((k) => ERR[k]);
+
+async function blockUser(p, X) {
+  const ips = (X.ipsBy.get(p.id) || []).map((r) => r.ip).filter((ip) => !ipBlocked(X, ip));
+  const note = prompt('Block ' + nameOf(p) + '? Everything the app does with the backend stops working for them (stats, friends, leaderboards, cloud). Nothing is deleted.\n\nNote for yourself (optional):', '');
+  if (note === null) return;
+  const alsoIps = ips.length && confirm('Also block the ' + ips.length + ' IP address(es) they were seen on?\n\n' + ips.join('\n') +
+    '\n\nThat stops them making a new account, but it also blocks anyone else on that network (home wifi, a phone carrier). OK to block the IPs too, Cancel for just the account.');
+  try {
+    await api('/api/ban/account/add', { id: p.id, note });
+    for (const ip of alsoIps ? ips : []) await api('/api/ban/ip/add', { ip, note: note || ('from ' + nameOf(p)) });
+    toast('Blocked ' + nameOf(p) + (alsoIps ? ' and ' + ips.length + ' IP(s)' : ''));
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function unblockUser(p) {
+  if (!confirm('Unblock ' + nameOf(p) + '? Any IPs you blocked stay blocked; remove those on the Blocking tab.')) return;
+  try { await api('/api/ban/account/remove', { id: p.id }); toast('Unblocked ' + nameOf(p)); await load(); } catch (e) { toast(e.message, true); }
+}
+
+function viewBlocking(X) {
+  if (BLOCK_MISSING()) {
+    return [h('div', { class: 'errbox' },
+      'Blocking needs part42-blocking.sql. Run it in the Supabase SQL Editor, then Reload. (',
+      BLOCK_KEYS.filter((k) => ERR[k]).map((k) => k + ': ' + ERR[k]).join('; '), ')')];
+  }
+  const out = [h('p', { class: 'muted small', style: 'margin-top:0' },
+    'Blocked accounts and IPs get a 403 on every database call and on rig-api. They can still sign in and open a Realtime socket, ',
+    'they just can\'t read or write anything. Each blocked call still costs a few hundred bytes of egress.')];
+
+  // block an IP
+  const ipIn_ = h('input', { type: 'text', placeholder: '1.2.3.4 or 1.2.3.0/24', style: 'width:220px' });
+  const ipNote = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:160px' });
+  const ipGo = h('button', { class: 'act primary' }, 'Block IP');
+  const doIp = async () => {
+    if (!ipIn_.value.trim()) return;
+    ipGo.disabled = true;
+    try { const r = await api('/api/ban/ip/add', { ip: ipIn_.value, note: ipNote.value }); toast('Blocked ' + r.ip); await load(); }
+    catch (e) { toast(e.message, true); ipGo.disabled = false; }
+  };
+  ipGo.addEventListener('click', doIp);
+  ipIn_.addEventListener('keydown', (e) => { if (e.key === 'Enter') doIp(); });
+  out.push(h('div', { class: 'card' }, ipIn_, ipNote, ipGo));
+
+  // block an account by code / number / name
+  const who = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
+  const whoNote = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:160px' });
+  const whoGo = h('button', { class: 'act primary' }, 'Block account');
+  const doWho = async () => {
+    if (!who.value.trim()) return;
+    whoGo.disabled = true;
+    try { const r = await api('/api/ban/account/add', { who: who.value, note: whoNote.value }); toast('Blocked ' + nameOf(X.P.get(r.id))); await load(); }
+    catch (e) { toast(e.message, true); whoGo.disabled = false; }
+  };
+  whoGo.addEventListener('click', doWho);
+  who.addEventListener('keydown', (e) => { if (e.key === 'Enter') doWho(); });
+  out.push(h('div', { class: 'card' }, who, whoNote, whoGo));
+
+  // blocked IPs, with who was seen on each
+  const ipsList = D.blockedIps || [];
+  out.push(h('h2', null, 'Blocked IPs (' + ipsList.length + ')'));
+  out.push(ipsList.length ? table(['IP or range', 'Accounts seen on it', 'Note', 'Since', ''], ipsList.map((b) => {
+    const who = [...new Set((D.seenIps || []).filter((r) => ipIn(r.ip, b.ip)).map((r) => r.user_id))];
+    return [
+      h('code', null, showIp(b.ip)),
+      who.length ? who.map((id) => h('span', { class: 'chip' }, nameOf(X.P.get(id)))) : h('span', { class: 'muted small' }, 'none seen'),
+      h('span', { class: 'small muted' }, b.note || ''), ago(b.created_at),
+      h('button', { class: 'act', onclick: async () => {
+        if (!confirm('Unblock ' + showIp(b.ip) + '?')) return;
+        try { await api('/api/ban/ip/remove', { ip: b.ip }); toast('Unblocked ' + showIp(b.ip)); await load(); } catch (e) { toast(e.message, true); }
+      } }, 'Unblock'),
+    ];
+  })) : h('p', { class: 'muted' }, 'No IPs blocked.'));
+
+  // blocked accounts
+  const accts = D.blockedAccounts || [];
+  out.push(h('h2', null, 'Blocked accounts (' + accts.length + ')'));
+  out.push(accts.length ? table(['User', 'Their IPs', 'Note', 'Since', ''], accts.map((b) => {
+    const p = X.P.get(b.user_id);
+    const ips = X.ipsBy.get(b.user_id) || [];
+    return [
+      h('div', null, h('div', null, nameOf(p)), h('div', { class: 'muted small', title: b.user_id }, b.user_id.slice(0, 8))),
+      ips.length ? ips.map((r) => ipBlocked(X, r.ip)
+        ? h('span', { class: 'chip warn', title: 'blocked' }, r.ip)
+        : h('button', { class: 'act small', title: 'Block this IP too', onclick: async () => {
+          if (!confirm('Block ' + r.ip + '? Anyone else on that network is blocked too.')) return;
+          try { await api('/api/ban/ip/add', { ip: r.ip, note: 'from ' + nameOf(p) }); toast('Blocked ' + r.ip); await load(); } catch (e) { toast(e.message, true); }
+        } }, r.ip + ' · block')) : h('span', { class: 'muted small' }, 'none seen'),
+      h('span', { class: 'small muted' }, b.note || ''), ago(b.created_at),
+      h('button', { class: 'act', onclick: () => unblockUser(p || { id: b.user_id, anon_number: '?' }) }, 'Unblock'),
+    ];
+  })) : h('p', { class: 'muted' }, 'No accounts blocked.'));
+
+  // every IP seen, for finding who's on what
+  const seen = D.seenIps || [];
+  out.push(h('h2', null, 'IPs seen in the last 30 days (' + new Set(seen.map((r) => r.ip)).size + ')'));
+  out.push(h('p', { class: 'muted small', style: 'margin-top:0' },
+    'Recorded on requests that write (stat syncs, settings, cloud), at most every 15 minutes. Read only requests aren\'t recorded, so an account that only reads may not show here; use the Logs Explorer for those.'));
+  const byIp = new Map();
+  for (const r of seen) { if (!byIp.has(r.ip)) byIp.set(r.ip, []); byIp.get(r.ip).push(r); }
+  const rows = [...byIp.entries()]
+    .filter(([ip, rs]) => !query || ip.includes(query) || rs.some((r) => nameOf(X.P.get(r.user_id)).toLowerCase().includes(query)))
+    .slice(0, 300).map(([ip, rs]) => [
+      h('code', null, ip),
+      rs.map((r) => h('span', { class: 'chip' + (X.bannedAcct.has(r.user_id) ? ' warn' : '') }, nameOf(X.P.get(r.user_id)))),
+      ago(rs[0].last_seen),
+      ipBlocked(X, ip) ? h('span', { class: 'chip warn' }, 'blocked') : h('button', { class: 'act danger', onclick: async () => {
+        if (!confirm('Block ' + ip + '? Anyone else on that network is blocked too.')) return;
+        try { await api('/api/ban/ip/add', { ip }); toast('Blocked ' + ip); await load(); } catch (e) { toast(e.message, true); }
+      } }, 'Block'),
+    ]);
+  out.push(search);
+  out.push(rows.length ? table(['IP', 'Accounts', 'Last seen', ''], rows) : h('p', { class: 'muted' }, 'Nothing recorded yet.'));
+  return out;
 }
 
 // ---------- API access (part35) ----------

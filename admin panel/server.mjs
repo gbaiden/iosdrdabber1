@@ -19,6 +19,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
 import path from 'node:path';
+import { isIP } from 'node:net';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -78,6 +79,32 @@ function needInt(v, label, { optional = false, max = 2_000_000_000 } = {}) {
   if (!Number.isInteger(n) || n < 0 || n > max) throw httpErr(400, `${label} must be a whole number from 0 up`);
   return n;
 }
+// An address or a range (1.2.3.0/24, 2001:db8::/32). Postgres checks it again.
+function needIp(v) {
+  const s = String(v ?? '').trim();
+  const [addr, bits, extra] = s.split('/');
+  const fam = isIP(addr || '');
+  const max = fam === 4 ? 32 : 128;
+  if (!fam || extra !== undefined || (bits !== undefined && !(/^\d{1,3}$/.test(bits) && Number(bits) <= max))) {
+    throw httpErr(400, 'Type an IP address like 1.2.3.4, or a range like 1.2.3.0/24.');
+  }
+  if (bits !== undefined && Number(bits) < (fam === 4 ? 16 : 32)) {
+    throw httpErr(400, 'That range is too wide. Use /16 or narrower for IPv4, /32 or narrower for IPv6.');
+  }
+  return s;
+}
+
+// Calls part 42 tables, with a clear message before it's been run.
+async function rest42(method, p, opts) {
+  try {
+    return await rest(method, p, opts);
+  } catch (e) {
+    if (e.code === 'PGRST205' || e.code === '42P01') throw httpErr(400, 'Blocking needs part42-blocking.sql. Run it in the Supabase SQL Editor first.');
+    if (e.code === '22P02') throw httpErr(400, 'Postgres did not accept that as an IP address or range.');
+    throw e;
+  }
+}
+
 function needDay(v) { if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw httpErr(400, 'Bad day'); return v; }
 
 // Calls one of the part 28 functions.
@@ -207,7 +234,39 @@ const routes = {
     access: () => rest('GET', 'api_access?select=*&order=granted_at.desc'),
     purchases: () => rest('GET', 'bmc_purchases?select=id,event_type,live_mode,status,user_id,matched_by,supporter_name,supporter_email,answers,note,extra_titles,amount,currency,created_at,updated_at&order=created_at.desc&limit=200'),
     liveKeys: () => rest('GET', 'remote_api_keys?select=user_id&revoked_at=is.null'),
+    // part42. Missing tables only show as an error on the Blocking tab.
+    blockedIps: () => rest('GET', 'blocked_ips?select=*&order=created_at.desc'),
+    blockedAccounts: () => rest('GET', 'blocked_accounts?select=*&order=created_at.desc'),
+    seenIps: () => rest('GET', 'seen_ips?select=user_id,ip,first_seen,last_seen&order=last_seen.desc&limit=5000'),
   }),
+
+  // ---- blocking (part42) ----
+  'POST /api/ban/ip/add': async (_, b) => {
+    const ip = needIp(b.ip);
+    await rest42('POST', 'blocked_ips?on_conflict=ip', {
+      body: { ip, note: String(b.note ?? '').trim().slice(0, 200) || null },
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    });
+    return { ok: true, ip };
+  },
+  'POST /api/ban/ip/remove': async (_, b) => {
+    const ip = String(b.ip ?? '').trim();
+    if (!ip) throw httpErr(400, 'Missing IP');
+    await rest42('DELETE', `blocked_ips?ip=eq.${enc(ip)}`);
+    return { ok: true };
+  },
+  'POST /api/ban/account/add': async (_, b) => {
+    const id = b.id ? needId(b.id) : await resolveWho(b.who);
+    await rest42('POST', 'blocked_accounts?on_conflict=user_id', {
+      body: { user_id: id, note: String(b.note ?? '').trim().slice(0, 200) || null },
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    });
+    return { ok: true, id };
+  },
+  'POST /api/ban/account/remove': async (_, b) => {
+    await rest42('DELETE', `blocked_accounts?user_id=eq.${needId(b.id)}`);
+    return { ok: true };
+  },
 
   // ---- API access (part35) ----
   'POST /api/access/grant': async (_, b) => {
