@@ -60,6 +60,58 @@ export async function localCallCount(): Promise<number> {
   }
 }
 
+// ---- forward-to-a-computer, desktop (host) side ----
+// The desktop is the relay a phone forwards to. These drive the "Computer"
+// section in Advanced: open/close the LAN socket, show the pairing code, show
+// this machine's address, and list paired phones. All no-op off desktop.
+
+/** Open or close the LAN socket (and mDNS advertising). Off = localhost only. */
+export async function localSetLan(enabled: boolean): Promise<void> {
+  if (!isTauri) return;
+  try {
+    await invoke("local_set_lan", { enabled });
+  } catch {
+    /* ignore */
+  }
+}
+
+/** A fresh 6-digit pairing code to show while a phone pairs (3-min TTL). */
+export async function localNewPairCode(): Promise<string> {
+  if (!isTauri) return "";
+  try {
+    return await invoke<string>("local_new_pair_code");
+  } catch {
+    return "";
+  }
+}
+
+export interface PcIdentity {
+  id: string;
+  name: string;
+  ip: string;
+  port: number;
+}
+
+/** This computer's identity and LAN address for the pairing UI. */
+export async function localPcIdentity(): Promise<PcIdentity | null> {
+  if (!isTauri) return null;
+  try {
+    return await invoke<PcIdentity>("local_pc_identity");
+  } catch {
+    return null;
+  }
+}
+
+/** Names of the phones currently paired to this computer. */
+export async function localPairedDevices(): Promise<string[]> {
+  if (!isTauri) return [];
+  try {
+    return await invoke<string[]>("local_paired_devices");
+  } catch {
+    return [];
+  }
+}
+
 /** Push the current state to the local server (GET /state serves the last one). */
 export async function publishLocal(enabled: boolean, state: unknown): Promise<void> {
   if (!isTauri) return;

@@ -611,10 +611,12 @@ pub fn local_new_pair_code(server: tauri::State<'_, LocalServer>) -> String {
     server.inner.new_pair_code()
 }
 
-/// This computer's stable id and friendly name, for the phone to remember.
+/// This computer's identity and its LAN address, for the desktop UI to show
+/// during pairing (the phone types the ip/port, or finds it via mDNS).
 #[tauri::command]
 pub fn local_pc_identity(server: tauri::State<'_, LocalServer>) -> Value {
-    json!({ "id": server.inner.pc_id, "name": server.inner.pc_name })
+    let ip = local_ipv4s().first().map(|a| a.to_string()).unwrap_or_default();
+    json!({ "id": server.inner.pc_id, "name": server.inner.pc_name, "ip": ip, "port": PORT })
 }
 
 /// Names of the phones currently paired, for the desktop to show / manage.

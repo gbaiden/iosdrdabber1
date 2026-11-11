@@ -4,6 +4,7 @@ import { timeAgo } from "../services/socialProfiles";
 import { readCloudEnabled, writeCloudEnabled, readLocalEnabled, writeLocalEnabled, REMOTE_EVENT } from "../remote/enabled";
 import { localControlAvailable, localToken, localCallCount } from "../services/localServer";
 import ForwardConnection from "./ForwardConnection";
+import ForwardHost from "./ForwardHost";
 import { describe } from "../remote/executor";
 import type { RemoteKey, RemoteCommand, Scope } from "../remote/remoteService";
 import { openApiExtra, API_PRICE } from "../services/bmc";
@@ -273,6 +274,9 @@ export default function SocialRemote() {
             )}
           </>
         )}
+
+        {/* Receive a phone's rig here (desktop only; renders nothing elsewhere). */}
+        <ForwardHost />
 
         {/* Forward to a computer (phone only; renders nothing elsewhere). */}
         <ForwardConnection />
