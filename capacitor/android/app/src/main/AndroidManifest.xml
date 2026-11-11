@@ -7,6 +7,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/AppTheme">
 
         <activity
@@ -46,6 +47,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Forward to a computer (LAN): reach the desktop relay over plain HTTP on
+         the local network (usesCleartextTraffic above), and receive its mDNS
+         multicast so the phone can find it without a typed IP. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Stay connected in the background + notifications -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

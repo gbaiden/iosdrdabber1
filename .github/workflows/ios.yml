@@ -72,17 +72,24 @@ jobs:
           done
           ls -R "$XC"
 
-      - name: Info.plist (Bluetooth permissions + background BLE)
+      - name: Info.plist (Bluetooth + local network for forward-to-a-computer)
         working-directory: capacitor/ios/App/App
         run: |
           PB=/usr/libexec/PlistBuddy
-          for k in NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription UIBackgroundModes; do
+          for k in NSBluetoothAlwaysUsageDescription NSBluetoothPeripheralUsageDescription UIBackgroundModes NSLocalNetworkUsageDescription NSBonjourServices NSAppTransportSecurity; do
             $PB -c "Delete :$k" Info.plist 2>/dev/null || true
           done
           $PB -c "Add :NSBluetoothAlwaysUsageDescription string This app uses Bluetooth to find and control your Switch 2 or Switch Go." Info.plist
           $PB -c "Add :NSBluetoothPeripheralUsageDescription string This app uses Bluetooth to find and control your Switch 2 or Switch Go." Info.plist
           $PB -c "Add :UIBackgroundModes array" Info.plist
           $PB -c "Add :UIBackgroundModes:0 string bluetooth-central" Info.plist
+          # Forward-to-a-computer: find the desktop on the local network and talk
+          # to it over plain HTTP on the LAN.
+          $PB -c "Add :NSLocalNetworkUsageDescription string This lets the app send your rig to a computer on your wifi, so overlays and tools on that computer can read it without using the cloud." Info.plist
+          $PB -c "Add :NSBonjourServices array" Info.plist
+          $PB -c "Add :NSBonjourServices:0 string _skrunkrig._tcp" Info.plist
+          $PB -c "Add :NSAppTransportSecurity dict" Info.plist
+          $PB -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" Info.plist
 
       - name: Build (unsigned)
         working-directory: capacitor/ios/App
