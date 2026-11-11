@@ -205,6 +205,14 @@ export default function ForwardConnection() {
       {view && (
         <div className="fwd-modal" role="dialog" aria-modal="true">
           <div className="fwd-sheet">
+            <button
+              type="button"
+              className="fwd-close"
+              aria-label="Close"
+              onClick={() => setView(null)}
+            >
+              ×
+            </button>
             {view === "scan" && (
               <>
                 <span className="fwd-label">Computers on your wifi</span>

@@ -1,9 +1,11 @@
 // Find a computer on the LAN via mDNS (the desktop advertises _skrunkrig._tcp;
-// see src-tauri/src/local_server.rs). Uses the capacitor-zeroconf native plugin,
-// reached through Capacitor's global plugin registry rather than an ES import,
-// so the plugin's node-only web implementation (it depends on `bonjour`) never
-// gets pulled into the web bundle. Discovery is a convenience: if it's missing
-// or returns nothing, the UI falls back to a typed IP.
+// see src-tauri/src/local_server.rs). Uses the capacitor-zeroconf native plugin
+// via Capacitor's registerPlugin, so the plugin's node-only web implementation
+// (it depends on `bonjour`) is never pulled into the web bundle. Discovery is a
+// convenience: if the plugin isn't in this build or returns nothing, the UI
+// falls back to a typed IP.
+
+import { registerPlugin, Capacitor } from "@capacitor/core";
 
 export interface FoundComputer {
   /** Bonjour instance name. */
@@ -22,7 +24,7 @@ interface ZeroConfService {
   ipv4Addresses: string[];
   txtRecord: Record<string, string>;
 }
-interface ZeroConfLike {
+interface ZeroConfPlugin {
   watch(
     req: { type: string; domain: string },
     cb: (e: { action: string; service: ZeroConfService }) => void,
@@ -30,17 +32,22 @@ interface ZeroConfLike {
   unwatch(req: { type: string; domain: string }): Promise<void>;
 }
 
-function zeroconf(): ZeroConfLike | null {
-  const c = (window as unknown as { Capacitor?: { Plugins?: { ZeroConf?: ZeroConfLike } } }).Capacitor;
-  return c?.Plugins?.ZeroConf ?? null;
-}
+// registerPlugin returns a proxy to the native plugin without importing the
+// npm package (so `bonjour` stays out of the bundle). On a platform where the
+// native plugin isn't present the proxy's calls reject, which the callers
+// swallow; discoveryAvailable() gates it so that normally never happens.
+const ZeroConf = registerPlugin<ZeroConfPlugin>("ZeroConf");
 
 const TYPE = "_skrunkrig._tcp.";
 const DOMAIN = "local.";
 
-/** Whether mDNS discovery is available (native plugin present). */
+/** Whether mDNS discovery is available (native build with the plugin present). */
 export function discoveryAvailable(): boolean {
-  return !!zeroconf();
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("ZeroConf");
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -49,10 +56,9 @@ export function discoveryAvailable(): boolean {
  * the scan screen.
  */
 export function browseForComputers(onFound: (c: FoundComputer) => void): () => void {
-  const zc = zeroconf();
-  if (!zc) return () => {};
+  if (!discoveryAvailable()) return () => {};
   let active = true;
-  zc.watch({ type: TYPE, domain: DOMAIN }, (e) => {
+  ZeroConf.watch({ type: TYPE, domain: DOMAIN }, (e) => {
     if (!active || e.action !== "resolved") return;
     const s = e.service;
     const host = s.ipv4Addresses?.[0] ?? "";
@@ -69,6 +75,6 @@ export function browseForComputers(onFound: (c: FoundComputer) => void): () => v
   });
   return () => {
     active = false;
-    zc.unwatch({ type: TYPE, domain: DOMAIN }).catch(() => {});
+    ZeroConf.unwatch({ type: TYPE, domain: DOMAIN }).catch(() => {});
   };
 }

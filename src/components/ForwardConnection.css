@@ -31,27 +31,53 @@
 .fwd-modal {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Above the bottom nav (z-index 20) and the controller overlay so the sheet
+     and its buttons are never hidden behind them. */
+  z-index: 10000;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.6);
 }
 .fwd-sheet {
+  position: relative;
   width: 100%;
   max-width: 440px;
-  min-height: 300px;
+  min-height: 320px;
+  max-height: 88vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
-  padding: 22px 20px calc(22px + env(safe-area-inset-bottom));
+  /* Clear the fixed bottom nav + the home indicator so the action buttons
+     aren't tucked underneath them. */
+  padding: 20px 20px calc(20px + var(--nav-height) + env(safe-area-inset-bottom, 0px));
 }
 @media (min-width: 560px) {
   .fwd-modal { align-items: center; }
-  .fwd-sheet { border-radius: var(--r-lg); min-height: 0; }
+  .fwd-sheet { border-radius: var(--r-lg); min-height: 0; padding-bottom: 22px; }
 }
+
+/* Always-present close, so there's a clear exit from every screen. */
+.fwd-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--fs-2xl);
+  line-height: 1;
+  cursor: pointer;
+  border-radius: var(--r-md);
+}
+.fwd-close:hover { background: var(--surface-2); color: var(--text); }
 
 .fwd-label {
   display: block;
