@@ -43,6 +43,11 @@ use tauri::{AppHandle, Emitter};
 use tiny_http::{Header, Method, Request, Response, Server};
 use uuid::Uuid;
 
+use mdns_sd::{ServiceDaemon, ServiceInfo};
+
+/// The mDNS service type a phone browses for to find this computer.
+const MDNS_SERVICE: &str = "_skrunkrig._tcp.local.";
+
 /// Fixed so overlays can hard-code `http://127.0.0.1:8787/state` with no setup.
 pub const PORT: u16 = 8787;
 
@@ -115,6 +120,11 @@ struct Inner {
     /// restarts and DHCP changes without any persistence.
     pc_id: String,
     pc_name: String,
+
+    /// The mDNS advertiser, running only while LAN mode is on, and the
+    /// registered service fullname so it can be unregistered.
+    mdns: Mutex<Option<ServiceDaemon>>,
+    mdns_fullname: Mutex<Option<String>>,
 }
 
 impl Inner {
@@ -193,6 +203,71 @@ impl Inner {
     fn device_ok(&self, token: &str) -> bool {
         !token.is_empty() && self.devices.lock().unwrap().contains_key(token)
     }
+
+    /// Advertise this computer over mDNS so a phone can find it without a typed
+    /// IP. Called when LAN mode turns on. No-op if already advertising or if no
+    /// non-loopback interface is available. Best-effort: discovery failing just
+    /// means the phone falls back to a manual IP, so every error is swallowed.
+    fn start_advertising(&self) {
+        if self.mdns.lock().unwrap().is_some() {
+            return;
+        }
+        let ips = local_ipv4s();
+        if ips.is_empty() {
+            return; // nothing to announce on
+        }
+        let addr_str = ips.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(",");
+        let daemon = match ServiceDaemon::new() {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("mdns: couldn't start: {e}");
+                return;
+            }
+        };
+        let host = format!("{}.local.", slug(&self.pc_name));
+        let mut props = HashMap::new();
+        props.insert("pc_id".to_string(), self.pc_id.clone());
+        props.insert("pc_name".to_string(), self.pc_name.clone());
+        let info = match ServiceInfo::new(MDNS_SERVICE, &self.pc_name, &host, addr_str, PORT, props) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("mdns: bad service info: {e}");
+                return;
+            }
+        };
+        let fullname = info.get_fullname().to_string();
+        if let Err(e) = daemon.register(info) {
+            eprintln!("mdns: register failed: {e}");
+            return;
+        }
+        *self.mdns_fullname.lock().unwrap() = Some(fullname);
+        *self.mdns.lock().unwrap() = Some(daemon);
+    }
+
+    /// Stop advertising. Called when LAN mode turns off.
+    fn stop_advertising(&self) {
+        let name = self.mdns_fullname.lock().unwrap().take();
+        let daemon = self.mdns.lock().unwrap().take();
+        if let Some(d) = daemon {
+            if let Some(n) = name {
+                let _ = d.unregister(&n);
+            }
+            let _ = d.shutdown();
+        }
+    }
+}
+
+/// Non-loopback IPv4 addresses of this machine, to announce in the mDNS record.
+fn local_ipv4s() -> Vec<std::net::Ipv4Addr> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.ip() {
+            std::net::IpAddr::V4(v4) => Some(v4),
+            std::net::IpAddr::V6(_) => None,
+        })
+        .collect()
 }
 
 pub struct LocalServer {
@@ -223,6 +298,8 @@ impl LocalServer {
             cmd_queue: Mutex::new(VecDeque::new()),
             pc_id,
             pc_name,
+            mdns: Mutex::new(None),
+            mdns_fullname: Mutex::new(None),
         });
         let t_inner = inner.clone();
         std::thread::spawn(move || serve(t_inner, app));
@@ -517,6 +594,12 @@ pub fn local_command_result(server: tauri::State<'_, LocalServer>, id: String, r
 #[tauri::command]
 pub fn local_set_lan(server: tauri::State<'_, LocalServer>, enabled: bool) {
     server.inner.want_lan.store(enabled, Ordering::Relaxed);
+    // Advertise over mDNS only while the LAN socket is open.
+    if enabled {
+        server.inner.start_advertising();
+    } else {
+        server.inner.stop_advertising();
+    }
     if let Some(s) = server.inner.current_server.lock().unwrap().as_ref() {
         s.unblock(); // break the accept loop so serve() rebinds to the new interface
     }

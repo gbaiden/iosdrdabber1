@@ -19,8 +19,9 @@ import {
   type ForwardUiStatus,
 } from "../remote/forwardClient";
 import { readForwardPaused, writeForwardPaused, REMOTE_EVENT } from "../remote/enabled";
+import { discoveryAvailable, browseForComputers, type FoundComputer } from "../remote/discover";
 
-type View = null | "manual" | "code" | "connecting" | "connected" | "manage";
+type View = null | "scan" | "manual" | "code" | "connecting" | "connected" | "manage";
 
 interface Cap {
   isNativePlatform?: () => boolean;
@@ -49,6 +50,7 @@ export default function ForwardConnection() {
   const [port, setPort] = useState("8787");
   const [code, setCode] = useState<string[]>(["", "", "", "", "", ""]);
   const [err, setErr] = useState<string | null>(null);
+  const [found, setFound] = useState<FoundComputer[]>([]);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
@@ -65,6 +67,23 @@ export default function ForwardConnection() {
     };
   }, []);
 
+  // Browse for computers while the scan screen is open.
+  useEffect(() => {
+    if (view !== "scan") return;
+    const stop = browseForComputers((c) => {
+      setFound((prev) => {
+        const i = prev.findIndex((p) => (c.pcId && p.pcId === c.pcId) || p.host === c.host);
+        if (i >= 0) {
+          const next = [...prev];
+          next[i] = c;
+          return next;
+        }
+        return [...prev, c];
+      });
+    });
+    return stop;
+  }, [view]);
+
   if (!isPhone()) return null;
 
   const refresh = () => {
@@ -73,12 +92,28 @@ export default function ForwardConnection() {
     window.dispatchEvent(new Event(REMOTE_EVENT));
   };
 
+  const openScan = () => {
+    setFound([]);
+    setView("scan");
+  };
+
   const openPair = () => {
     setHost("");
     setPort("8787");
     setCode(["", "", "", "", "", ""]);
     setErr(null);
-    setView("manual");
+    // Auto-discover when the native plugin is there; otherwise go straight to a
+    // typed IP.
+    if (discoveryAvailable()) openScan();
+    else setView("manual");
+  };
+
+  const pickComputer = (c: FoundComputer) => {
+    setHost(c.host);
+    setPort(String(c.port));
+    setCode(["", "", "", "", "", ""]);
+    setErr(null);
+    setView("code");
   };
 
   const codeStr = code.join("");
@@ -170,6 +205,43 @@ export default function ForwardConnection() {
       {view && (
         <div className="fwd-modal" role="dialog" aria-modal="true">
           <div className="fwd-sheet">
+            {view === "scan" && (
+              <>
+                <span className="fwd-label">Computers on your wifi</span>
+                {found.length === 0 ? (
+                  <div className="fwd-scan">
+                    <i className="fwd-pulse" />
+                    <span>Looking for your computer…</span>
+                    <p className="fwd-body">Make sure the app is open on it and you&#39;re on the same wifi.</p>
+                  </div>
+                ) : (
+                  <div className="fwd-list">
+                    {found.map((c) => (
+                      <button
+                        type="button"
+                        key={c.pcId || c.host}
+                        className="fwd-found"
+                        onClick={() => pickComputer(c)}
+                      >
+                        <span className="fwd-text">
+                          <span className="fwd-main mono">{c.pcName}</span>
+                          <span className="fwd-sub">{c.host}</span>
+                        </span>
+                        <span className="fwd-go">›</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="fwd-spacer" />
+                <button type="button" className="fwd-link" onClick={() => setView("manual")}>
+                  Enter IP manually
+                </button>
+                <button type="button" className="fwd-link" onClick={() => setView(null)}>
+                  Cancel
+                </button>
+              </>
+            )}
+
             {view === "manual" && (
               <>
                 <span className="fwd-label">Connect a computer</span>
@@ -241,8 +313,12 @@ export default function ForwardConnection() {
                 >
                   Connect
                 </button>
-                <button type="button" className="fwd-link" onClick={() => setView("manual")}>
-                  Back
+                <button
+                  type="button"
+                  className="fwd-link"
+                  onClick={() => (discoveryAvailable() ? openScan() : setView("manual"))}
+                >
+                  Not the right computer?
                 </button>
               </>
             )}

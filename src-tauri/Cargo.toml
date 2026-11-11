@@ -31,6 +31,10 @@ tauri-plugin-window-state = "2"
 # Local control server (127.0.0.1): lets same-machine overlays/scripts read
 # state and send commands with no cloud request. See src/local_server.rs.
 tiny_http = "0.12"
+# mDNS so a phone can find this computer on the LAN (forward-to-a-computer).
+# Only advertises while the feature is on. if-addrs enumerates interface IPs.
+mdns-sd = "0.21"
+if-addrs = "0.15"
 
 [profile.release]
 codegen-units = 1

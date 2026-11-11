@@ -171,3 +171,45 @@
   color: var(--social);
   font-size: var(--fs-3xl);
 }
+
+/* ---- scan (mDNS discovery) ---- */
+.fwd-scan {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 16px 0;
+}
+.fwd-scan span { font-size: var(--fs-md); font-weight: 600; }
+.fwd-scan .fwd-body { max-width: 240px; margin: 0; }
+.fwd-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--social);
+  animation: fwd-pulse 1.3s ease-in-out infinite;
+}
+@keyframes fwd-pulse {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+.fwd-list { display: flex; flex-direction: column; }
+.fwd-found {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 2px;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.fwd-found:last-child { border-bottom: 1px solid var(--line); }
+.fwd-found:hover { background: rgba(255, 255, 255, 0.02); }
