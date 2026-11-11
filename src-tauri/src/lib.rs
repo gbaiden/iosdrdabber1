@@ -119,6 +119,10 @@ pub fn run() {
             local_server::local_configure,
             local_server::local_command_result,
             local_server::local_call_count,
+            local_server::local_set_lan,
+            local_server::local_new_pair_code,
+            local_server::local_pc_identity,
+            local_server::local_paired_devices,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");
