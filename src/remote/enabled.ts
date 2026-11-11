@@ -25,6 +25,14 @@ export const writeCloudEnabled = (on: boolean): void => write(CLOUD_KEY, on);
 export const readLocalEnabled = (): boolean => read(LOCAL_KEY);
 export const writeLocalEnabled = (on: boolean): void => write(LOCAL_KEY, on);
 
+// Forward-to-a-computer (LAN) has no on/off toggle: it's a connection, active
+// whenever a computer is paired. "Pause" (the manage sheet's Disconnect) keeps
+// the pairing but stops forwarding, so it's stored as a paused flag rather than
+// an enabled one. Paired-and-not-paused is the active state.
+const FORWARD_PAUSED_KEY = "switch2_forward_paused";
+export const readForwardPaused = (): boolean => read(FORWARD_PAUSED_KEY);
+export const writeForwardPaused = (paused: boolean): void => write(FORWARD_PAUSED_KEY, paused);
+
 // Back-compat: the old names mean Cloud, which is what they always controlled.
 export const readRemoteEnabled = readCloudEnabled;
 export const writeRemoteEnabled = writeCloudEnabled;
