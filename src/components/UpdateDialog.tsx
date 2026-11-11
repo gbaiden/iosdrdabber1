@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Dialog from "./Dialog";
 import { downloadAndInstall, openUpdateDownload } from "../services/update";
 
 interface Props {
@@ -36,61 +37,36 @@ export default function UpdateDialog({ versionName, changelog, apkUrl, manual, o
   const pct = total > 0 ? Math.round((progress / total) * 100) : 0;
 
   return (
-    <div className="disclaimer-overlay">
-      <div className="disclaimer-box">
-        <h2 className="disclaimer-title">Update Available</h2>
-        <p className="disclaimer-body">
-          Version <strong>{versionName}</strong> is ready to install.
+    <Dialog
+      title="Update available"
+      onClose={downloading ? undefined : onDismiss}
+      keepOnBackdrop
+      actions={<>
+        <button className="btn btn-primary" onClick={handleUpdate} disabled={downloading}>
+          {downloading ? "Downloading\u2026" : manual ? "Download" : "Update"}
+        </button>
+        <button className="btn btn-secondary" onClick={onDismiss} disabled={downloading}>
+          Later
+        </button>
+      </>}
+    >
+      <p className="dialog-body">
+        Version <strong>{versionName}</strong> is ready to install.
+      </p>
+      {manual && (
+        <p className="dialog-body dialog-note">
+          Download the new .flatpak and install it the same way as before. Your settings carry over.
         </p>
-        {manual && (
-          <p className="disclaimer-body" style={{ fontSize: 13, opacity: 0.8 }}>
-            Download the new .flatpak and install it the same way as before. Your settings carry over.
-          </p>
-        )}
-        <div className="disclaimer-body" style={{
-          background: "rgba(255,255,255,0.05)",
-          borderRadius: 8,
-          padding: "10px 14px",
-          margin: "10px 0",
-          maxHeight: 200,
-          overflowY: "auto",
-          whiteSpace: "pre-line",
-          fontSize: 13,
-          lineHeight: 1.5,
-        }}>
-          {changelog}
-        </div>
-        {downloading && (
-          <div style={{ margin: "10px 0" }}>
-            <div style={{
-              height: 6,
-              background: "rgba(255,255,255,0.1)",
-              borderRadius: 3,
-              overflow: "hidden",
-            }}>
-              <div style={{
-                width: `${pct}%`,
-                height: "100%",
-                background: "linear-gradient(90deg, #4CAF50, #81C784)",
-                borderRadius: 3,
-                transition: "width 0.2s",
-              }} />
-            </div>
-            <p style={{ fontSize: 12, margin: "6px 0 0", opacity: 0.7 }}>
-              Downloading... {pct}%
-            </p>
+      )}
+      <div className="dialog-scroll">{changelog}</div>
+      {downloading && (
+        <div className="dialog-progress" aria-live="polite">
+          <div className="profiles-loading-bar-track">
+            <div className="profiles-loading-bar-fill" style={{ width: `${pct}%` }} />
           </div>
-        )}
-        <div className="clean-btn-row">
-          <button className="disclaimer-btn" onClick={handleUpdate} disabled={downloading}>
-            {downloading ? "Downloading..." : manual ? "Download" : "Update"}
-          </button>
-          <button className="disclaimer-btn clean-dismiss-btn" onClick={onDismiss} disabled={downloading}>
-            Later
-          </button>
+          <div className="profiles-loading-count">Downloading{"\u2026"} {pct}%</div>
         </div>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }
-

@@ -19,7 +19,9 @@ import SpookySkeleton from "./components/SpookySkeleton";
 import { isHalloweenSeason } from "./halloween";
 import { openSupport } from "./services/bmc";
 import NumBox from "./components/NumBox";
-import { IconSettings, IconLight, IconStats, IconShare, IconDonate, IconBluetooth, IconPower } from "./components/Icons";
+import { IconSettings, IconLight, IconStats, IconShare, IconDonate, IconBluetooth, IconPower, IconBroom, IconCheck, IconClose, IconInfo } from "./components/Icons";
+import Dialog from "./components/Dialog";
+import Sheet from "./components/Sheet";
 import type { NavView } from "./components/BottomNav";
 import ProfileNameField from "./components/ProfileNameField";
 import type { ProfileNameStatus } from "./components/ProfileNameField";
@@ -38,6 +40,18 @@ import "./App.css";
 function fToC(f: number): number {
   return Math.round((f - 32) * 5 / 9);
 }
+
+/** Finished sessions before the one-time support popup is allowed to show. */
+const SUPPORT_AFTER_SESSIONS = 3;
+function readSessionsDone(): number {
+  try { return parseInt(localStorage.getItem('switch2_sessions_done') ?? '', 10) || 0; } catch { return 0; }
+}
+
+/** The two Chrome flags auto connect needs on desktop. */
+const AUTO_CONNECT_FLAGS = [
+  'chrome://flags/#enable-web-bluetooth-new-permissions-backend',
+  'chrome://flags/#enable-experimental-web-platform-features',
+];
 
 /** Set by the Social overlay on opt in or sign in, removed on sign out. */
 function readSocialEnabled(): boolean {
@@ -112,6 +126,22 @@ export default function App() {
 
   const handleDonateClick = useCallback(() => { void openSupport(); }, []);
 
+  // Errors show as a toast and clear themselves.
+  useEffect(() => {
+    if (!error) return;
+    const t = window.setTimeout(clearError, 7000);
+    return () => window.clearTimeout(t);
+  }, [error, clearError]);
+
+  const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
+  const copyFlag = useCallback(async (flag: string) => {
+    try {
+      await navigator.clipboard.writeText(flag);
+      setCopiedFlag(flag);
+      window.setTimeout(() => setCopiedFlag((f) => (f === flag ? null : f)), 1500);
+    } catch { /* the text is selectable, so it can still be copied by hand */ }
+  }, []);
+
   // Settings drawer
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -120,6 +150,10 @@ export default function App() {
 
   // Light settings panel
   const [lightOpen, setLightOpen] = useState(false);
+
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closeStats = useCallback(() => setStatsOpen(false), []);
+  const closeLight = useCallback(() => setLightOpen(false), []);
 
   // Profile share modal
   const [shareOpen, setShareOpen] = useState(false);
@@ -786,23 +820,9 @@ export default function App() {
 
 
 
-  // ---- Device picker popup ----
-  const [showDevicePicker, setShowDevicePicker] = useState(false);
-
-  const handleConnectClick = useCallback(() => {
-    setShowDevicePicker(true);
-    bluetoothService.stopBackgroundScan();
-  }, []);
-
-  const handleDeviceSelect = useCallback(async (deviceType: 'switch2' | 'switchgo') => {
-    setShowDevicePicker(false);
-    await connect(deviceType);
-  }, [connect]);
-
   // The connect screen's Switch 2 / Switch Go buttons: straight to the
-  // browser's pairing prompt, skipping the "Select Device" popup. Same steps
-  // as the popup path: pause the background scan while the prompt is up, and
-  // restart it if nothing connected.
+  // browser's pairing prompt. The background scan pauses while the prompt is
+  // up, and restarts if nothing connected.
   const handleDirectConnect = useCallback(async (deviceType: 'switch2' | 'switchgo') => {
     bluetoothService.stopBackgroundScan();
     await connect(deviceType);
@@ -810,13 +830,6 @@ export default function App() {
       bluetoothService.startBackgroundScan();
     }
   }, [connect, autoConnect]);
-
-  // Restart background scan when picker closes without connecting (cancel)
-  useEffect(() => {
-    if (!showDevicePicker && autoConnect) {
-      bluetoothService.startBackgroundScan();
-    }
-  }, [showDevicePicker, autoConnect]);
 
   // ---- Profile loading overlay ----
   // True from connect until ALL fresh init packets have arrived:
@@ -1075,17 +1088,29 @@ export default function App() {
     }
   }, []);
 
-  // Skrunkle support modal: once ever, the first time the app opens. Waits for
-  // the update and native-app popups so they never stack.
+  // Skrunkle support modal: once ever, after the app has been useful a few
+  // times (SUPPORT_AFTER_SESSIONS finished sessions) rather than on first
+  // launch, before anyone has even connected. Waits for the update and
+  // native-app popups so they never stack, and never opens mid-session.
   const [showSkrunkleModal, setShowSkrunkleModal] = useState(false);
-  const skrunkleShownRef = useRef(false);
+  const [sessionsDone, setSessionsDone] = useState(readSessionsDone);
+  const sessionWasHeating = useRef(false);
   useEffect(() => {
-    if (skrunkleShownRef.current || updateInfo || showNativePromo) return;
-    skrunkleShownRef.current = true;
+    if (sessionWasHeating.current && !state.heating && state.connected) {
+      setSessionsDone((n) => {
+        const next = n + 1;
+        try { localStorage.setItem('switch2_sessions_done', String(next)); } catch { /* private mode */ }
+        return next;
+      });
+    }
+    sessionWasHeating.current = state.heating;
+  }, [state.heating, state.connected]);
+  useEffect(() => {
+    if (sessionsDone < SUPPORT_AFTER_SESSIONS || state.heating || updateInfo || showNativePromo) return;
     if (readAppSettings().skrunkleShown !== null) return;
-    const t = window.setTimeout(() => setShowSkrunkleModal(true), 800);
-    return () => { window.clearTimeout(t); skrunkleShownRef.current = false; };
-  }, [updateInfo, showNativePromo]);
+    const t = window.setTimeout(() => setShowSkrunkleModal(true), 1500);
+    return () => window.clearTimeout(t);
+  }, [sessionsDone, state.heating, updateInfo, showNativePromo]);
   const dismissSkrunkle = (support: boolean) => {
     writeAppSetting('skrunkleShown', support ? 'yes' : 'no');
     setShowSkrunkleModal(false);
@@ -1233,13 +1258,13 @@ export default function App() {
           {/* One icon set, no labels: titles carry the names. Share and Buy Me
               a Dab moved in here from their own coloured pills. */}
           <div className="bar-icons">
-            <button className={`bar-icon${drawerOpen ? ' open' : ''}`} onClick={() => { setDrawerOpen(o => !o); setStatsOpen(false); setLightOpen(false); }} title="Settings" aria-label="Settings">
+            <button className={`bar-icon${drawerOpen ? ' open' : ''}`} onClick={() => { setDrawerOpen(o => !o); setStatsOpen(false); setLightOpen(false); }} title="Settings" aria-label="Settings" data-sheet-toggle="">
               <IconSettings />
             </button>
-            <button className={`bar-icon${lightOpen ? ' open' : ''}`} onClick={() => { setLightOpen(o => !o); setDrawerOpen(false); setStatsOpen(false); }} title="Light settings" aria-label="Light settings">
+            <button className={`bar-icon${lightOpen ? ' open' : ''}`} onClick={() => { setLightOpen(o => !o); setDrawerOpen(false); setStatsOpen(false); }} title="Light settings" aria-label="Light settings" data-sheet-toggle="">
               <IconLight />
             </button>
-            <button className={`bar-icon${statsOpen ? ' open' : ''}`} onClick={() => { setStatsOpen(o => !o); setDrawerOpen(false); setLightOpen(false); }} title="Stats" aria-label="Stats">
+            <button className={`bar-icon${statsOpen ? ' open' : ''}`} onClick={() => { setStatsOpen(o => !o); setDrawerOpen(false); setLightOpen(false); }} title="Stats" aria-label="Stats" data-sheet-toggle="">
               <IconStats />
             </button>
           </div>
@@ -1254,10 +1279,11 @@ export default function App() {
             <IconDonate /><span className="bar-btn-label">Buy me a dab</span>
           </button>
 
-          {/* Status and the connect action in one chip. Connected, it names
-              the rig and its battery, coloured like before: green, orange at 33%
-              and below, red at 15% and below, green while charging. */}
-          {isConnected ? (
+          {/* Names the rig and its battery once one is connected: green, orange
+              at 33% and below, red at 15% and below, green while charging.
+              Disconnected there is nothing here: the two big buttons on the
+              connect screen are the way in. */}
+          {isConnected && (
             <div className="conn-chip connected">
               <span className="conn-dot" />
               <span className="conn-name">{state.deviceType === 'switchgo' ? 'Switch Go' : 'Switch 2'}</span>
@@ -1265,11 +1291,6 @@ export default function App() {
                 {state.charging ? '\u26A1' : ''}{state.battery}%
               </span>
             </div>
-          ) : (
-            <button className="conn-chip" onClick={handleConnectClick} disabled={!isSupported}>
-              <span className="conn-dot" />
-              {connecting ? "Scanning\u2026" : "Connect"}
-            </button>
           )}
           {isConnected && (
             <button className="bar-btn bar-btn-disconnect" onClick={disconnect} title="Disconnect" aria-label="Disconnect">
@@ -1279,106 +1300,124 @@ export default function App() {
         </div>
       </div>
 
-      {/* Settings Drawer */}
+      {/* Settings */}
       {drawerOpen && (
-        <div className="settings-drawer">
-          <div className="drawer-row drawer-toggles-row">
-            <div className="toggle-container">
-              <span className="toggle-label">Haptics</span>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={state.haptic} disabled={!isConnected}
-                  onChange={(e) => setHaptic(e.target.checked)} />
-                <span className="toggle-slider"></span>
+        <Sheet title="Settings" onClose={closeDrawer}>
+          <div className="set-group-label">This rig</div>
+          {!isConnected ? (
+            <p className="sheet-hint">Connect a rig to change its settings.</p>
+          ) : (
+            <>
+              <label className="set-row">
+                <span className="set-row-label">Haptics</span>
+                <span className="toggle-switch">
+                  <input type="checkbox" checked={state.haptic}
+                    onChange={(e) => setHaptic(e.target.checked)} />
+                  <span className="toggle-slider"></span>
+                </span>
               </label>
-            </div>
-            <div className="toggle-container">
-              <span className="toggle-label">Auto Connect (Experimental)</span>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={autoConnect}
-                  onChange={(e) => handleAutoConnectToggle(e.target.checked)} />
-                <span className="toggle-slider"></span>
-              </label>
-              <button className="info-btn" onClick={() => setShowAutoConnectInfo(true)}
-                title="Why is this experimental?" aria-label="Auto Connect info">i</button>
-            </div>
-            <div className="toggle-container">
-              <span className="toggle-label">Low Power Warning</span>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={lowBatteryEnabled}
-                  onChange={(e) => handleLowBatteryToggle(e.target.checked)} />
-                <span className="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-          <div className="drawer-row drawer-slider-row">
-            <div className="drawer-slider-group">
-              <div className="drawer-slider-label">
-                Auto Off
-                <NumBox value={localShutoff} min={0} max={60} unit="m" zeroLabel="Off"
-                  ariaLabel="Auto off in minutes" disabled={!isConnected}
-                  onCommit={(v) => { setLocalShutoff(v); setAutoShutOff(v); }} />
+              <div className="set-row set-row-slider">
+                <div className="set-row-top">
+                  <span className="set-row-label">Auto off</span>
+                  <NumBox value={localShutoff} min={0} max={60} unit="m" zeroLabel="Off"
+                    ariaLabel="Auto off in minutes"
+                    onCommit={(v) => { setLocalShutoff(v); setAutoShutOff(v); }} />
+                </div>
+                <input type="range" className="set-slider" min={0} max={60} aria-label="Auto off in minutes"
+                  value={localShutoff}
+                  onChange={(e) => setLocalShutoff(parseInt(e.target.value))}
+                  onMouseUp={() => setAutoShutOff(localShutoff)}
+                  onTouchEnd={() => setAutoShutOff(localShutoff)}
+                  onKeyUp={() => setAutoShutOff(localShutoff)}
+                />
               </div>
-              <input type="range" className="drawer-slider" min={0} max={60}
-                value={localShutoff} disabled={!isConnected}
-                onChange={(e) => setLocalShutoff(parseInt(e.target.value))}
-                onMouseUp={() => setAutoShutOff(localShutoff)}
-                onTouchEnd={() => setAutoShutOff(localShutoff)}
-              />
-            </div>
+              <div className="set-row set-row-slider">
+                <div className="set-row-top">
+                  <label className="set-row-label" htmlFor="device-name-input">Device name</label>
+                  <span className="set-row-sub">Up to 29 characters</span>
+                </div>
+                <div className="set-name">
+                  <input
+                    id="device-name-input"
+                    className="text-input"
+                    type="text"
+                    value={deviceNameInput}
+                    onChange={(e) => setDeviceNameInput(e.target.value.slice(0, 29))}
+                    placeholder="Name your device"
+                    maxLength={29}
+                    disabled={deviceNameSaving}
+                    {...selectAllProps}
+                  />
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={handleSaveDeviceName}
+                    disabled={deviceNameSaving || !deviceNameInput.trim()}
+                  >
+                    {deviceNameSaved ? "Saved" : deviceNameSaving ? "\u2026" : "Save"}
+                  </button>
+                </div>
+              </div>
+              <div className="set-row">
+                <span className="set-row-text">
+                  <span className="set-row-label">Cleaning assist</span>
+                  <span className="set-row-sub">Heats the chamber to 200°F for 30s</span>
+                </span>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowCleanModal(true)}>
+                  <IconBroom />Open
+                </button>
+              </div>
+            </>
+          )}
+
+          <div className="set-group-label">This app</div>
+          <div className="set-row">
+            <span className="set-row-label">
+              Auto connect (experimental)
+              <button className="info-btn" onClick={() => setShowAutoConnectInfo(true)}
+                title="Why is this experimental?" aria-label="Auto connect info"><IconInfo /></button>
+            </span>
+            <label className="toggle-switch">
+              <input type="checkbox" checked={autoConnect} aria-label="Auto connect (experimental)"
+                onChange={(e) => handleAutoConnectToggle(e.target.checked)} />
+              <span className="toggle-slider"></span>
+            </label>
           </div>
-          <div className="drawer-row drawer-slider-row">
-            <div className="drawer-slider-group">
-              <div className="drawer-slider-label">Low Power / <span>{lowBatteryThreshold}% battery remaining</span></div>
-              <input type="range" className="drawer-slider" min={5} max={50} step={5}
-                value={lowBatteryThreshold} disabled={!lowBatteryEnabled}
+          <label className="set-row">
+            <span className="set-row-label">Low battery warning</span>
+            <span className="toggle-switch">
+              <input type="checkbox" checked={lowBatteryEnabled}
+                onChange={(e) => handleLowBatteryToggle(e.target.checked)} />
+              <span className="toggle-slider"></span>
+            </span>
+          </label>
+          {lowBatteryEnabled && (
+            <div className="set-row set-row-slider">
+              <div className="set-row-top">
+                <span className="set-row-label">Warn at</span>
+                <span className="set-row-value">{lowBatteryThreshold}%</span>
+              </div>
+              <input type="range" className="set-slider" min={5} max={50} step={5} aria-label="Low battery warning level"
+                value={lowBatteryThreshold}
                 onChange={(e) => handleLowBatteryThresholdChange(parseInt(e.target.value))}
               />
             </div>
-          </div>
-          <div className="drawer-row">
-            <button className="clean-assist-btn" onClick={() => setShowCleanModal(true)} disabled={!isConnected}>
-              🧹 Cleaning Assist
-            </button>
-          </div>
-          <div className="drawer-row drawer-name-row">
-            <label className="drawer-name-label" htmlFor="device-name-input">Device name</label>
-            <div className="drawer-name-controls">
-              <input
-                id="device-name-input"
-                className="drawer-name-input"
-                type="text"
-                value={deviceNameInput}
-                onChange={(e) => setDeviceNameInput(e.target.value.slice(0, 29))}
-                placeholder={isConnected ? "Name your device" : "Connect a device first"}
-                maxLength={29}
-                disabled={!isConnected || deviceNameSaving}
-                {...selectAllProps}
-              />
-              <button
-                className="drawer-name-save"
-                onClick={handleSaveDeviceName}
-                disabled={!isConnected || deviceNameSaving || !deviceNameInput.trim()}
-              >
-                {deviceNameSaved ? "Saved" : deviceNameSaving ? "…" : "Save"}
-              </button>
-            </div>
-            <span className="drawer-name-hint">Up to 29 characters.</span>
-          </div>
+          )}
           {/* Web only: the homepage (downloads, FAQ). */}
           {!isNativeApp && (
-            <div className="drawer-row">
-              <a className="drawer-home-link" href="/">Apps for your phone and computer, and FAQ</a>
-            </div>
+            <a className="sheet-link" href="/">Apps for your phone and computer, and FAQ</a>
           )}
-        </div>
+        </Sheet>
       )}
 
       {statsOpen && (
-        <StatsDrawer stats={state.stats} />
+        <Sheet title="Stats" onClose={closeStats}>
+          <StatsDrawer stats={state.stats} />
+        </Sheet>
       )}
 
       {lightOpen && (
-        <LightDrawer
+        <Sheet title="Lights" onClose={closeLight}>
+          <LightDrawer
             isConnected={isConnected}
             firmware={state.linkFirmware}
             lightMode={state.lightMode}
@@ -1389,12 +1428,19 @@ export default function App() {
             onToggleStealth={handleToggleStealthFire}
             onSetLightMode={setLightMode}
           />
+        </Sheet>
       )}
 
-      {/* Alerts */}
-      {error && <div className="error-alert" onClick={clearError}>{error} (tap to dismiss)</div>}
+      {/* An error is a toast: it sits over the page instead of pushing it
+          down, and goes away on its own. */}
+      {error && (
+        <div className="toast toast-error" role="alert">
+          <span className="toast-text">{error}</span>
+          <button className="toast-close" onClick={clearError} aria-label="Dismiss"><IconClose /></button>
+        </div>
+      )}
       {!isSupported && (
-        <div className="error-alert">Web Bluetooth not supported. Use Chrome, Edge, or Bluefy on iOS.</div>
+        <div className="banner banner-error">Web Bluetooth not supported. Use Chrome, Edge, or Bluefy on iOS.</div>
       )}
 
       {/* Main layout */}
@@ -1641,119 +1687,88 @@ export default function App() {
 
 
 
-      {/* Device picker popup */}
-      {showDevicePicker && (
-        <div className="disclaimer-overlay" data-nosnippet="">
-          <div className="disclaimer-box">
-            <h2 className="disclaimer-title">Select Device</h2>
-            <p className="disclaimer-body" style={{ textAlign: 'center' }}>
-              Choose which device you want to connect to:
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}>
-              <button className="disclaimer-btn" onClick={() => handleDeviceSelect('switch2')}>
-                Switch 2
-              </button>
-              <button className="disclaimer-btn" onClick={() => handleDeviceSelect('switchgo')}>
-                Switch Go
-              </button>
-              <button className="disclaimer-btn clean-dismiss-btn" onClick={() => setShowDevicePicker(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Is this your rig? */}
       {rigPrompt && !showSkrunkleModal && (
-        <div className="disclaimer-overlay" data-nosnippet="">
-          <div className="disclaimer-box">
-            <h2 className="disclaimer-title">is this your rig?</h2>
-            <p className="disclaimer-body">
-              <strong>{rigPrompt.name || (rigPrompt.type === 'switchgo' ? 'Switch Go' : 'Switch 2')}</strong>
-              <br />
-              <span className="rig-prompt-hint">Yes adds its sessions to your stats.</span>
-            </p>
-            <button
-              className="disclaimer-btn rig-prompt-yes"
-              disabled={rigClaiming}
-              onClick={() => answerRigPrompt('yes')}
-            >
-              {rigClaiming ? 'Adding…' : 'Yes'}
+        <Dialog
+          title="Is this your rig?"
+          onClose={rigClaiming ? undefined : () => answerRigPrompt('no')}
+          keepOnBackdrop
+          stackActions
+          actions={<>
+            <button className="btn btn-primary" disabled={rigClaiming} onClick={() => answerRigPrompt('yes')}>
+              {rigClaiming ? 'Adding\u2026' : 'Yes'}
             </button>
-            <div className="clean-btn-row rig-prompt-row">
-              <button className="disclaimer-btn clean-dismiss-btn" disabled={rigClaiming} onClick={() => answerRigPrompt('no')}>
+            <div className="dialog-actions">
+              <button className="btn btn-secondary" disabled={rigClaiming} onClick={() => answerRigPrompt('no')}>
                 No
               </button>
-              <button className="disclaimer-btn clean-dismiss-btn" disabled={rigClaiming} onClick={() => answerRigPrompt('never')}>
+              <button className="btn btn-secondary" disabled={rigClaiming} onClick={() => answerRigPrompt('never')}>
                 Don't ask for this rig
               </button>
             </div>
-          </div>
-        </div>
+          </>}
+        >
+          <p className="dialog-body">
+            <strong>{rigPrompt.name || (rigPrompt.type === 'switchgo' ? 'Switch Go' : 'Switch 2')}</strong>
+            <br />
+            Yes adds its sessions to your stats.
+          </p>
+        </Dialog>
       )}
 
-      {/* Skrunkle support modal */}
+      {/* Skrunkle support popup. Lowercase on purpose: it's skrunkle talking. */}
       {showSkrunkleModal && (
-        <div className="disclaimer-overlay" data-nosnippet="">
-          <div className="disclaimer-box">
-            <h2 className="disclaimer-title">support skrunkle?</h2>
-            <p className="disclaimer-body">
-              This app was made for free by skrunkle. Want to show some love?
-            </p>
-            <div className="clean-btn-row">
-              <button
-                className="disclaimer-btn"
-                style={{ flex: 1 }}
-                onClick={() => {
-                  dismissSkrunkle(true);
-                  // Defer until overlay is removed from DOM, then click the real BMC button
-                  setTimeout(() => { void openSupport(); }, 0);
-                }}
-              >
-                buy skrunkle a dab
-              </button>
-              <button
-                className="disclaimer-btn clean-cancel-btn"
-                style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', overflow: 'visible' }}
-                onClick={() => dismissSkrunkle(false)}
-              >
-                no i hate skrunkle
-                <img src="./angry.webp" alt="angry" style={{ width: '35px', height: 'auto', flexShrink: 0 }} />
-              </button>
-            </div>
-          </div>
-        </div>
+        <Dialog
+          title="support skrunkle?"
+          onClose={() => dismissSkrunkle(false)}
+          keepOnBackdrop
+          actions={<>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                dismissSkrunkle(true);
+                // Defer until overlay is removed from DOM, then click the real BMC button
+                setTimeout(() => { void openSupport(); }, 0);
+              }}
+            >
+              buy skrunkle a dab
+            </button>
+            <button className="btn btn-danger" onClick={() => dismissSkrunkle(false)}>
+              no i hate skrunkle
+              <img className="btn-img" src="./angry.webp" alt="" />
+            </button>
+          </>}
+        >
+          <p className="dialog-body">
+            This app was made for free by skrunkle. Want to show some love?
+          </p>
+        </Dialog>
       )}
 
       {/* Native app promo for Android users */}
       {showNativePromo && (
-        <div className="disclaimer-overlay" data-nosnippet="">
-          <div className="disclaimer-box">
-            <h2 className="disclaimer-title">Get the Native App</h2>
-            <p className="disclaimer-body">
-              The web version works great, but the native Android app gives you:
-            </p>
-            <ul className="disclaimer-body" style={{ paddingLeft: 18, margin: 0 }}>
-              <li>Works offline, no internet needed once installed</li>
-              <li>Reliable BLE reconnection after disconnects</li>
-              <li>Better performance and background operation</li>
-            </ul>
-            <div className="clean-btn-row">
-              <a
-                className="disclaimer-btn promo-download-btn"
-                href={latestApkUrl}
-                onClick={dismissNativePromo}
-                style={{ textDecoration: "none", textAlign: "center" }}
-              >
-                Download Latest
-              </a>
-              <button className="disclaimer-btn promo-dismiss-btn" onClick={dismissNativePromo}>
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
+        <Dialog
+          title="Get the native app"
+          onClose={dismissNativePromo}
+          keepOnBackdrop
+          actions={<>
+            <a className="btn btn-primary" href={latestApkUrl} onClick={dismissNativePromo}>
+              Download latest
+            </a>
+            <button className="btn btn-secondary" onClick={dismissNativePromo}>
+              Not now
+            </button>
+          </>}
+        >
+          <p className="dialog-body">
+            The web version works great, but the native Android app gives you:
+          </p>
+          <ul className="dialog-body dialog-list">
+            <li>Works offline, no internet needed once installed</li>
+            <li>Reliable BLE reconnection after disconnects</li>
+            <li>Better performance and background operation</li>
+          </ul>
+        </Dialog>
       )}
 
       <Suspense fallback={null}>
@@ -1777,46 +1792,42 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Cleaning Assist Modal */}
+      {/* Cleaning assist */}
       {showCleanModal && (
-        <div className="disclaimer-overlay" data-nosnippet="">
-          <div className="disclaimer-box">
-            <h2 className="disclaimer-title">🧹 Cleaning Assist</h2>
-            <p className="disclaimer-body">
-              Cleaning assist heats your chamber up to 200°F for 30s.
-            </p>
-            {cleaningActive && (
-              <div className="clean-status">
-                {cleanCountdown === null ? (
-                  <div className="clean-status-text">Heating up… waiting for 200°F</div>
-                ) : cleanCountdown > 0 ? (
-                  <>
-                    <div className="clean-countdown">{cleanCountdown}</div>
-                    <div className="clean-status-text">seconds remaining</div>
-                  </>
-                ) : (
-                  <div className="clean-status-text clean-done">✓ Cleaning complete!</div>
-                )}
-              </div>
-            )}
-            <div className="clean-btn-row">
-              {!cleaningActive ? (
+        <Dialog
+          title="Cleaning assist"
+          onClose={cleaningActive ? undefined : () => setShowCleanModal(false)}
+          actions={!cleaningActive ? (<>
+            <button className="btn btn-primary" onClick={handleCleanStart} disabled={!isConnected}>
+              Start
+            </button>
+            <button className="btn btn-secondary" onClick={() => setShowCleanModal(false)}>
+              Close
+            </button>
+          </>) : (
+            <button className="btn btn-danger" onClick={handleCleanCancel}>
+              Cancel
+            </button>
+          )}
+        >
+          <p className="dialog-body">
+            Cleaning assist heats your chamber up to 200°F for 30s.
+          </p>
+          {cleaningActive && (
+            <div className="clean-status" aria-live="polite">
+              {cleanCountdown === null ? (
+                <div className="clean-status-text">Heating up{"\u2026"} waiting for 200°F</div>
+              ) : cleanCountdown > 0 ? (
                 <>
-                  <button className="disclaimer-btn" onClick={handleCleanStart} disabled={!isConnected}>
-                    Start
-                  </button>
-                  <button className="disclaimer-btn clean-dismiss-btn" onClick={() => setShowCleanModal(false)}>
-                    Dismiss
-                  </button>
+                  <div className="clean-countdown">{cleanCountdown}</div>
+                  <div className="clean-status-text">seconds remaining</div>
                 </>
               ) : (
-                <button className="disclaimer-btn clean-cancel-btn" onClick={handleCleanCancel}>
-                  Cancel
-                </button>
+                <div className="clean-status-text clean-done"><IconCheck />Cleaning complete</div>
               )}
             </div>
-          </div>
-        </div>
+          )}
+        </Dialog>
       )}
 
       {/* Update Available dialog */}
@@ -1829,32 +1840,43 @@ export default function App() {
           onDismiss={() => setUpdateInfo(null)} />
       )}
 
-      {/* Auto Connect info popup */}
+      {/* Auto connect info popup */}
       {showAutoConnectInfo && (
-        <div className="disclaimer-overlay" onClick={() => setShowAutoConnectInfo(false)}>
-          <div className="disclaimer-box" onClick={e => e.stopPropagation()}>
-            <h2 className="disclaimer-title">Auto Connect (Experimental)</h2>
-            <p className="disclaimer-body">
-              Auto Connect is experimental because Web Bluetooth persistent pairing is unreliable on
-              desktop Chromium-based browsers (Chrome, Edge, Brave, etc.) even with the required
-              flags enabled.
-            </p>
-            <p className="disclaimer-body" style={{ marginTop: '10px' }}>
-              On desktop Chrome/Edge/Brave, enable both flags and restart:
-              <br/><code style={{ color: '#00aaff', userSelect: 'all' }}>chrome://flags/#enable-web-bluetooth-new-permissions-backend</code>
-              <br/><code style={{ color: '#00aaff', userSelect: 'all' }}>chrome://flags/#enable-experimental-web-platform-features</code>
-              <br/>Even with both flags, auto-reconnection may be inconsistent.
-            </p>
-            <p className="disclaimer-body" style={{ marginTop: '10px' }}>
-              On mobile, browser support varies. Some browsers (like Bluefy on iOS) support it,
-              while others don't. Without proper browser support, Auto Connect will not be able
-              to automatically re-pair with your device.
-            </p>
-            <button className="disclaimer-btn" onClick={() => setShowAutoConnectInfo(false)}>
+        <Dialog
+          title="Auto connect (experimental)"
+          onClose={() => setShowAutoConnectInfo(false)}
+          className="dialog-left"
+          actions={
+            <button className="btn btn-primary" onClick={() => setShowAutoConnectInfo(false)}>
               Got it
             </button>
+          }
+        >
+          <p className="dialog-body">
+            Auto connect is experimental because Web Bluetooth persistent pairing is unreliable on
+            desktop Chromium-based browsers (Chrome, Edge, Brave, etc.) even with the required
+            flags enabled.
+          </p>
+          <p className="dialog-body">
+            On desktop Chrome, Edge or Brave, enable both flags and restart. Even with both,
+            auto-reconnection may be inconsistent.
+          </p>
+          <div className="copy-rows">
+            {AUTO_CONNECT_FLAGS.map((flag) => (
+              <div className="copy-row" key={flag}>
+                <code className="copy-row-text">{flag}</code>
+                <button className="btn btn-secondary btn-sm" onClick={() => copyFlag(flag)}>
+                  {copiedFlag === flag ? "Copied" : "Copy"}
+                </button>
+              </div>
+            ))}
           </div>
-        </div>
+          <p className="dialog-body">
+            On mobile, browser support varies. Some browsers (like Bluefy on iOS) support it,
+            while others don't. Without proper browser support, auto connect will not be able
+            to automatically re-pair with your device.
+          </p>
+        </Dialog>
       )}
 
       {navView === "social" && (

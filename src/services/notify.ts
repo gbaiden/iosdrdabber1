@@ -40,7 +40,7 @@ export async function askNotificationPermission(): Promise<void> {
 const LOW_BATTERY_ID = 1001;
 
 export async function notifyLowBattery(percent: number): Promise<void> {
-  const title = "🔋 Low Battery";
+  const title = "Low battery";
   const body = `Your Switch is at ${percent}% battery remaining.`;
   try {
     if (native) {

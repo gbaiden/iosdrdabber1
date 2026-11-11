@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, memo, useCallback } from "react";
 import type { DeviceCurvePoint } from "../services";
 import { validateCurve } from "../services/profileCodec";
 import { selectAllProps } from "../inputHelpers";
+import { IconLock, IconUnlock, IconClose } from "./Icons";
 
 const STORAGE_KEY = "switch2_device_curve";
 // Per-profile "lock curve shape" flags, as {"1": true, ...}. Device-local on
@@ -745,7 +746,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
   return (
     <div ref={panelRef} className={`device-curve-panel${collapsed ? " device-curve-collapsed" : ""}`}>
       <button className="device-curve-header device-curve-toggle" onClick={toggleCollapsed}>
-        <span className="device-curve-title">Custom Curve</span>
+        <span className="device-curve-title">Custom curve</span>
         <span className="device-curve-chevron">{collapsed ? "›" : "⌄"}</span>
       </button>
 
@@ -843,17 +844,18 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                         onClick={toggleLock}
                         aria-pressed={locked}
                         title={locked ? "Curve shape locked: tap to unlock" : "Lock curve shape"}
-                      >{locked ? "🔒" : "🔓"}</button>
+                      >{locked ? <IconLock /> : <IconUnlock />}</button>
                     )
                   ) : rowLocked ? (
-                    <span className="dcg-item-locked-icon" title="Curve shape is locked">🔒</span>
+                    <span className="dcg-item-locked-icon" title="Curve shape is locked"><IconLock /></span>
                   ) : (
                     <button
                       className="dcg-item-rm"
                       onClick={() => removePoint(i)}
                       disabled={disabled || points.length <= 2}
                       title="Remove point"
-                    >✕</button>
+                      aria-label="Remove point"
+                    ><IconClose /></button>
                   )}
 
                   {isSel && (
@@ -883,7 +885,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                             onClick={toggleLock}
                             aria-pressed={locked}
                             title={locked ? "Curve shape locked: tap to unlock" : "Lock curve shape"}
-                          >{locked ? "🔒" : "🔓"}</button>
+                          >{locked ? <IconLock /> : <IconUnlock />}</button>
                         </div>
                       ) : (
                       <label className="dcg-edit-field">
@@ -920,7 +922,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
               disabled={disabled || locked || points.length >= MAX_POINTS}
               title={locked ? "Unlock the curve shape to add points" : undefined}
             >
-              + Add Point
+              + Add point
             </button>
             <button
               className="dcr-apply-btn"
@@ -928,7 +930,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
               disabled={disabled || points.length < 1 || violations.length > 0}
               title={violations.length > 0 ? "Fix rate violations before applying" : undefined}
             >
-              Apply to Device
+              Apply to device
             </button>
           </div>
         </>
