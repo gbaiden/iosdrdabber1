@@ -3,6 +3,7 @@ import { formatError } from "../services/socialError";
 import { timeAgo } from "../services/socialProfiles";
 import { readCloudEnabled, writeCloudEnabled, readLocalEnabled, writeLocalEnabled, REMOTE_EVENT } from "../remote/enabled";
 import { localControlAvailable, localToken, localCallCount } from "../services/localServer";
+import ForwardConnection from "./ForwardConnection";
 import { describe } from "../remote/executor";
 import type { RemoteKey, RemoteCommand, Scope } from "../remote/remoteService";
 import { openApiExtra, API_PRICE } from "../services/bmc";
@@ -272,6 +273,9 @@ export default function SocialRemote() {
             )}
           </>
         )}
+
+        {/* Forward to a computer (phone only; renders nothing elsewhere). */}
+        <ForwardConnection />
 
         <div className="social-row ra-row">
           <span className="ra-left">

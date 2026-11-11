@@ -1,0 +1,173 @@
+/* Forward-to-a-computer connection UI. Uses the app's design tokens (App.css
+   :root), so it tracks the rest of the app without duplicating colors. */
+
+.fwd-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 2px;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.fwd-row:hover { background: rgba(255, 255, 255, 0.02); }
+.fwd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.fwd-main { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+.fwd-main.mono { font-family: var(--mono); font-weight: 500; letter-spacing: 0.01em; }
+.fwd-sub { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); color: var(--muted); }
+.fwd-go { color: var(--faint); font-size: var(--fs-xl); }
+
+.fwd-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.fwd-dot.green { background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.15); }
+.fwd-dot.amber { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.fwd-dot.gray { background: var(--faint); }
+
+/* ---- pairing / manage sheet ---- */
+.fwd-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.fwd-sheet {
+  width: 100%;
+  max-width: 440px;
+  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  padding: 22px 20px calc(22px + env(safe-area-inset-bottom));
+}
+@media (min-width: 560px) {
+  .fwd-modal { align-items: center; }
+  .fwd-sheet { border-radius: var(--r-lg); min-height: 0; }
+}
+
+.fwd-label {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--faint);
+  margin-bottom: 12px;
+}
+.fwd-body { font-size: var(--fs-base); line-height: 1.55; color: var(--muted); margin: 0 0 16px; }
+.fwd-spacer { flex: 1; min-height: 16px; }
+.mono { font-family: var(--mono); }
+.fwd-pc { font-size: var(--fs-xl); letter-spacing: 0.01em; margin-bottom: 16px; }
+
+.fwd-field { margin-bottom: 14px; }
+.fwd-field label {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--faint);
+  margin-bottom: 6px;
+}
+.fwd-field input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-xl);
+}
+.fwd-field input:focus { outline: none; border-color: var(--social); }
+
+.fwd-code { display: flex; gap: 7px; margin: 2px 0 10px; }
+.fwd-code input {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  text-align: center;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-3xl);
+  caret-color: var(--social);
+}
+.fwd-code input:focus { outline: none; border-color: var(--social); background: rgba(168, 85, 247, 0.08); }
+.fwd-code.bad input { border-color: var(--danger-line); }
+.fwd-err { font-size: var(--fs-sm); color: var(--danger-text); margin-bottom: 12px; }
+
+.fwd-btn {
+  width: 100%;
+  padding: 13px 16px;
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--social);
+  color: #fff;
+  font-family: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fwd-btn:disabled { opacity: 0.4; cursor: default; }
+.fwd-btn.quiet { background: var(--surface-2); color: var(--text); }
+.fwd-link {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+}
+.fwd-link:hover { color: var(--text); }
+.fwd-link.danger { color: var(--danger-text); }
+
+.fwd-mid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.fwd-mid .fwd-body { max-width: 260px; }
+.fwd-big { font-size: var(--fs-xl); font-weight: 650; }
+.fwd-mid .fwd-pc { color: var(--social); font-size: var(--fs-md); margin: 0; }
+.fwd-mstat { display: flex; align-items: center; gap: 8px; font-size: var(--fs-base); color: var(--muted); margin-bottom: 20px; }
+
+.fwd-spin {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid rgba(168, 85, 247, 0.25);
+  border-top-color: var(--social);
+  animation: fwd-spin 0.8s linear infinite;
+}
+@keyframes fwd-spin { to { transform: rotate(360deg); } }
+.fwd-check {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--social);
+  display: grid;
+  place-items: center;
+  color: var(--social);
+  font-size: var(--fs-3xl);
+}

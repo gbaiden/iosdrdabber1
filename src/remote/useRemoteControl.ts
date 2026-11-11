@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { runRemote, snapshot, describe, Refused, type RemoteActions } from "./executor";
-import { readCloudEnabled, readLocalEnabled, REMOTE_EVENT } from "./enabled";
+import { readCloudEnabled, readLocalEnabled, readForwardPaused, REMOTE_EVENT } from "./enabled";
 import { publishLocal, startLocalBridge } from "../services/localServer";
+import { readPairing, startForwarding, type ForwardHandle } from "./forwardClient";
 import { bluetoothService } from "../services";
 import type { ProfileNames } from "../profileNames";
 import type { RealtimeChannel } from "@supabase/supabase-js";
@@ -38,10 +39,16 @@ interface Options {
 export function useRemoteControl(o: Options): { enabled: boolean; notice: string | null } {
   const [cloudOn, setCloudOn] = useState(readCloudEnabled);
   const [localOn, setLocalOn] = useState(readLocalEnabled);
+  // Forward-to-a-computer is active when a computer is paired and not paused.
+  const [forwardOn, setForwardOn] = useState(() => !!readPairing() && !readForwardPaused());
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const on = () => { setCloudOn(readCloudEnabled()); setLocalOn(readLocalEnabled()); };
+    const on = () => {
+      setCloudOn(readCloudEnabled());
+      setLocalOn(readLocalEnabled());
+      setForwardOn(!!readPairing() && !readForwardPaused());
+    };
     window.addEventListener(REMOTE_EVENT, on);
     window.addEventListener("storage", on);
     return () => {
@@ -55,11 +62,13 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
 
   const cloudActive = cloudOn && o.socialOn;
   const localActive = localOn && o.socialOn;
+  const forwardActive = forwardOn && o.socialOn;
 
   useEffect(() => {
-    if (!cloudActive && !localActive) return;
+    if (!cloudActive && !localActive && !forwardActive) return;
     let stopCloud: (() => void) | null = null;
     let stopLocal: (() => void) | null = null;
+    let fwd: ForwardHandle | null = null;
     let cloudTimer: number | null = null;
     let localTimer: number | null = null;
     let noticeTimer: number | null = null;
@@ -135,6 +144,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
           noticeTimer = window.setTimeout(() => setNotice(null), 4000);
           if (cloudActive) publishCloud(true);
           if (localActive) publishLocalNow();
+          if (forwardActive) fwd?.publish();
           return { ok: true as const, result };
         } catch (e) {
           const msg = e instanceof Refused ? e.message : "The app hit an error running that.";
@@ -148,6 +158,19 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         publishLocalNow();
         localTimer = window.setInterval(publishLocalNow, LOCAL_PUBLISH_MS);
         stopLocal = await startLocalBridge((action, args) => runCommand(action, args, "Local"));
+      }
+
+      // Forward: this phone sends its rig to a paired computer over the LAN.
+      // The client self-heartbeats and runs its own command long poll, so it
+      // just needs the snapshot and the shared command path.
+      if (forwardActive && !cancelled) {
+        const pairing = readPairing();
+        if (pairing) {
+          fwd = startForwarding(pairing, {
+            snapshot: () => snap(),
+            runCommand: (action, args) => runCommand(action, args, "Computer"),
+          });
+        }
       }
 
       // Cloud: Supabase publish loop + command listener.
@@ -176,13 +199,14 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
         }
       }
 
-      if (cancelled) { stopCloud?.(); stopLocal?.(); }
+      if (cancelled) { stopCloud?.(); stopLocal?.(); fwd?.stop(); }
     })().catch((e) => console.warn("remote control didn't start", e));
 
     return () => {
       cancelled = true;
       stopCloud?.();
       stopLocal?.();
+      fwd?.stop();
       removeBroadcast?.();
       if (cloudTimer) clearInterval(cloudTimer);
       if (localTimer) clearInterval(localTimer);
@@ -193,7 +217,7 @@ export function useRemoteControl(o: Options): { enabled: boolean; notice: string
       if (cloudActive) import("./remoteService").then((svc) => svc.publishState(false, {})).catch(() => {});
       if (localActive) publishLocal(false, {}).catch(() => {});
     };
-  }, [cloudActive, localActive]);
+  }, [cloudActive, localActive, forwardActive]);
 
-  return { enabled: cloudActive || localActive, notice };
+  return { enabled: cloudActive || localActive || forwardActive, notice };
 }

@@ -109,6 +109,23 @@ export async function pairWithComputer(
 
 export type ForwardStatus = "connecting" | "connected" | "offline";
 
+// The forwarding loop lives in useRemoteControl, but the Advanced tab's
+// connection row needs the live status too. The client broadcasts it on a
+// window event and keeps the latest value here, so the UI can read it on mount
+// and update on change without being wired through React props.
+export type ForwardUiStatus = ForwardStatus | "idle";
+export const FORWARD_STATUS_EVENT = "switch2-forward-status";
+let currentStatus: ForwardUiStatus = "idle";
+export const getForwardStatus = (): ForwardUiStatus => currentStatus;
+export function setForwardStatus(s: ForwardUiStatus): void {
+  currentStatus = s;
+  try {
+    window.dispatchEvent(new CustomEvent(FORWARD_STATUS_EVENT, { detail: s }));
+  } catch {
+    /* ignore */
+  }
+}
+
 type CommandResult = { ok: true; result: unknown } | { ok: false; error: string };
 
 export interface ForwardOptions {
@@ -163,8 +180,10 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
     if (s !== status) {
       status = s;
       opts.onStatus?.(s);
+      setForwardStatus(s);
     }
   };
+  setForwardStatus("connecting");
 
   const sendState = async (force: boolean) => {
     if (stopped) return;
@@ -230,14 +249,20 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
     }
   };
 
-  // Kick off: an immediate state push and the command loop.
+  // Kick off: an immediate state push, a self-heartbeat so the desktop's
+  // freshness window never lapses while nobody calls publish(), and the command
+  // loop. sendState dirty-flags, so the heartbeat only actually POSTs on change
+  // or every HEARTBEAT_MS.
   void sendState(true);
+  const heartbeat = setInterval(() => void sendState(false), 2000);
   void pollCommands();
 
   return {
     publish: () => void sendState(false),
     stop: () => {
       stopped = true;
+      clearInterval(heartbeat);
+      setForwardStatus("idle");
       // Best-effort: tell the computer we're going offline now instead of
       // waiting for its freshness window to lapse.
       postJson(`${url}/ingest`, { token: pairing.token, enabled: false, state: {} }, 2000).catch(
