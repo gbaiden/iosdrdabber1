@@ -33,7 +33,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -101,12 +102,11 @@ struct Inner {
     /// (POST /command-result).
     pending: Mutex<HashMap<String, Sender<Value>>>,
 
-    /// Whether the LAN socket (0.0.0.0) should be open. Flipped by the UI when
-    /// the user turns "forward to a computer" on or off.
-    want_lan: AtomicBool,
-    /// The live server, so the UI thread can `unblock()` it to force a rebind
-    /// between 127.0.0.1 and 0.0.0.0 when `want_lan` changes.
-    current_server: Mutex<Option<Arc<Server>>>,
+    /// Extra listeners bound to this machine's LAN IPs while "forward to a
+    /// computer" is on. The localhost server is separate and always running, so
+    /// toggling these never disturbs scripts on 127.0.0.1. `unblock()` on each
+    /// stops it.
+    lan_servers: Mutex<Vec<Arc<Server>>>,
 
     /// The pairing code currently shown on the desktop, if any.
     pair: Mutex<Option<PairCode>>,
@@ -291,8 +291,7 @@ impl LocalServer {
             }),
             token: Mutex::new(String::new()),
             pending: Mutex::new(HashMap::new()),
-            want_lan: AtomicBool::new(false),
-            current_server: Mutex::new(None),
+            lan_servers: Mutex::new(Vec::new()),
             pair: Mutex::new(None),
             devices: Mutex::new(HashMap::new()),
             cmd_queue: Mutex::new(VecDeque::new()),
@@ -301,33 +300,34 @@ impl LocalServer {
             mdns: Mutex::new(None),
             mdns_fullname: Mutex::new(None),
         });
-        let t_inner = inner.clone();
-        std::thread::spawn(move || serve(t_inner, app));
+        // The localhost server runs for the whole session and is never rebound,
+        // so scripts on 127.0.0.1 are unaffected by the forward-to-a-computer
+        // feature. LAN listeners (start_lan) are separate sockets.
+        {
+            let inner = inner.clone();
+            let app = app.clone();
+            std::thread::spawn(move || {
+                serve_forever(SocketAddr::from(([127, 0, 0, 1], PORT)), inner, app)
+            });
+        }
         LocalServer { inner }
     }
 }
 
-/// Bind, serve until `unblock()`, then rebind to whatever `want_lan` now asks
-/// for. This lets the UI flip LAN listening on and off at runtime without a
-/// restart: `local_set_lan` sets the flag and unblocks, and we come back around
-/// and bind 0.0.0.0 (LAN) or 127.0.0.1 (localhost only).
-fn serve(inner: Arc<Inner>, app: AppHandle) {
+/// Serve on one fixed address forever. Used for the always-on localhost
+/// listener, which must never be rebound or stopped — scripts depend on it.
+/// `incoming_requests()` only ends on a socket error, so on the rare error we
+/// rebind the same address rather than giving up.
+fn serve_forever(addr: SocketAddr, inner: Arc<Inner>, app: AppHandle) {
     loop {
-        let host = if inner.want_lan.load(Ordering::Relaxed) {
-            "0.0.0.0"
-        } else {
-            "127.0.0.1"
-        };
-        let server = match Server::http((host, PORT)) {
-            Ok(s) => Arc::new(s),
+        let server = match Server::http(addr) {
+            Ok(s) => s,
             Err(e) => {
-                eprintln!("local server: could not bind {host}:{PORT}: {e}");
-                std::thread::sleep(Duration::from_millis(1000));
+                eprintln!("local server: could not bind {addr}: {e}");
+                std::thread::sleep(Duration::from_secs(2));
                 continue;
             }
         };
-        *inner.current_server.lock().unwrap() = Some(server.clone());
-
         for req in server.incoming_requests() {
             // One thread per request: a POST /command blocks up to
             // COMMAND_TIMEOUT and a long poll holds for LONGPOLL_HOLD, neither
@@ -336,13 +336,47 @@ fn serve(inner: Arc<Inner>, app: AppHandle) {
             let app = app.clone();
             std::thread::spawn(move || handle(req, inner, app));
         }
-
-        // Unblocked: drop our refs so the socket frees before we rebind to the
-        // other interface, and give the OS a moment to release the port.
-        *inner.current_server.lock().unwrap() = None;
-        drop(server);
-        std::thread::sleep(Duration::from_millis(150));
     }
+}
+
+/// Open LAN listeners (one per interface IP) and start mDNS, so a phone can
+/// reach this computer. Separate sockets from the localhost server, so this
+/// never disturbs scripts on 127.0.0.1. Binding a LAN IP is what triggers the
+/// OS firewall prompt, which is why it only happens when the user opts in.
+fn start_lan(inner: Arc<Inner>, app: AppHandle) {
+    let mut servers = inner.lan_servers.lock().unwrap();
+    if !servers.is_empty() {
+        return; // already on
+    }
+    for ip in local_ipv4s() {
+        let addr = SocketAddr::new(IpAddr::V4(ip), PORT);
+        match Server::http(addr) {
+            Ok(s) => {
+                let s = Arc::new(s);
+                servers.push(s.clone());
+                let inner = inner.clone();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    for req in s.incoming_requests() {
+                        let inner = inner.clone();
+                        let app = app.clone();
+                        std::thread::spawn(move || handle(req, inner, app));
+                    }
+                });
+            }
+            Err(e) => eprintln!("local server: could not bind LAN {addr}: {e}"),
+        }
+    }
+    drop(servers);
+    inner.start_advertising();
+}
+
+/// Stop the LAN listeners and mDNS. The localhost server keeps running.
+fn stop_lan(inner: &Inner) {
+    for s in inner.lan_servers.lock().unwrap().drain(..) {
+        s.unblock();
+    }
+    inner.stop_advertising();
 }
 
 fn query_param<'a>(url: &'a str, key: &str) -> Option<&'a str> {
@@ -590,18 +624,14 @@ pub fn local_command_result(server: tauri::State<'_, LocalServer>, id: String, r
     }
 }
 
-/// Open or close the LAN socket (0.0.0.0) at runtime. Off = localhost only.
+/// Open or close the LAN listeners (and mDNS) at runtime. The localhost server
+/// is untouched either way, so scripts on 127.0.0.1 keep working.
 #[tauri::command]
-pub fn local_set_lan(server: tauri::State<'_, LocalServer>, enabled: bool) {
-    server.inner.want_lan.store(enabled, Ordering::Relaxed);
-    // Advertise over mDNS only while the LAN socket is open.
+pub fn local_set_lan(app: AppHandle, server: tauri::State<'_, LocalServer>, enabled: bool) {
     if enabled {
-        server.inner.start_advertising();
+        start_lan(server.inner.clone(), app);
     } else {
-        server.inner.stop_advertising();
-    }
-    if let Some(s) = server.inner.current_server.lock().unwrap().as_ref() {
-        s.unblock(); // break the accept loop so serve() rebinds to the new interface
+        stop_lan(&server.inner);
     }
 }
 
