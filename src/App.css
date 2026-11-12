@@ -2222,7 +2222,7 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 /* ===== Session ring around FIRE (components/FireRing.tsx) =====
    The wrapper shrink-wraps the button, so the ring follows --fire-size and
    every landscape/compact sizing rule without its own breakpoints. */
-.fire-ring-wrap { position: relative; display: grid; place-items: center; }
+.fire-ring-wrap { position: relative; display: grid; place-items: center; width: fit-content; height: fit-content; place-self: center; }
 .fire-ring {
   position: absolute; inset: -9px;
   width: calc(100% + 18px); height: calc(100% + 18px);
