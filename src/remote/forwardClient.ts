@@ -147,7 +147,7 @@ export interface ForwardHandle {
 // lapses while the rig sits idle. Volatile fields (live temperature, countdown)
 // are dropped from the change signature so a steady rig doesn't publish every
 // tick; the heartbeat still carries their latest values.
-const HEARTBEAT_MS = 8000;
+const HEARTBEAT_MS = 4000;
 const INGEST_TIMEOUT_MS = 6000;
 const LONGPOLL_TIMEOUT_MS = 30000; // just over the server's 25s hold
 const BACKOFF_MS = 2000;
@@ -175,6 +175,14 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
   let status: ForwardStatus = "connecting";
   let lastSig: string | null = null;
   let lastSentAt = 0;
+  // The connection status is driven ONLY by the ingest heartbeat below, never by
+  // the command long poll. The long poll naturally returns/reopens on a cycle
+  // (and mobile webviews cut idle connections), so letting it touch the status
+  // made the row flap connected<->offline constantly. One source of truth, and
+  // it takes two consecutive ingest failures before we say "offline" so a single
+  // dropped request doesn't blink the UI.
+  let ingestFails = 0;
+  const OFFLINE_AFTER = 2;
 
   const setStatus = (s: ForwardStatus) => {
     if (s !== status) {
@@ -199,17 +207,26 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
         { token: pairing.token, enabled: true, state, updated_at: new Date().toISOString() },
         INGEST_TIMEOUT_MS,
       );
-      if (res.status === 200) setStatus("connected");
-      else if (res.status === 401) setStatus("offline"); // token no longer trusted
-      else setStatus("offline");
+      if (res.status === 200) {
+        ingestFails = 0;
+        setStatus("connected");
+      } else if (res.status === 401) {
+        // Token no longer trusted — that's a real, immediate offline, not a blip.
+        ingestFails = OFFLINE_AFTER;
+        setStatus("offline");
+      } else {
+        if (++ingestFails >= OFFLINE_AFTER) setStatus("offline");
+      }
     } catch {
-      setStatus("offline");
+      if (++ingestFails >= OFFLINE_AFTER) setStatus("offline");
     }
   };
 
   // Command long poll: hold a GET open, run whatever comes back, return the
-  // result, immediately reopen. On any network error, back off and retry so a
-  // sleeping computer or a dropped wifi doesn't spin.
+  // result, immediately reopen. This loop deliberately does NOT touch the
+  // connection status — it returns/reopens every ~25s and mobile webviews cut
+  // idle connections, so driving status from here flapped the UI. The ingest
+  // heartbeat owns the status; here we just back off and retry quietly.
   const pollCommands = async () => {
     while (!stopped) {
       const ctrl = new AbortController();
@@ -220,7 +237,6 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
         });
         clearTimeout(t);
         if (r.status === 401) {
-          setStatus("offline");
           await sleep(BACKOFF_MS);
           continue;
         }
@@ -229,7 +245,6 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
           action?: string;
           args?: Record<string, unknown>;
         };
-        setStatus("connected");
         if (cmd && cmd.id && cmd.action) {
           const result = await opts.runCommand(cmd.action, cmd.args ?? {});
           await postJson(
@@ -243,7 +258,6 @@ export function startForwarding(pairing: Pairing, opts: ForwardOptions): Forward
       } catch {
         clearTimeout(t);
         if (stopped) break;
-        setStatus("offline");
         await sleep(BACKOFF_MS);
       }
     }
