@@ -2657,7 +2657,10 @@ input:is([type="range"], [type="checkbox"]):focus-visible {
 }
 .toggle-switch input:focus-visible + .toggle-slider { outline: 2px solid var(--text); outline-offset: 2px; }
 .fire-btn:focus-visible, .fire-btn-stop:focus-visible, .fire-btn-add-time:focus-visible { outline-offset: 4px; }
-.fire-btn-heating:focus-within { overflow: visible; }
+/* Only open the clip for a KEYBOARD focus ring (:focus-visible). A mouse click
+   focuses the child button too, but must not spill the rectangular +10/STOP out
+   of the circular clip (that turned the FIRE circle into a square on click). */
+.fire-btn-heating:has(:focus-visible) { overflow: visible; }
 
 /* ---------- pressed ----------
    Phones have no hover, so a tap has to show somewhere. Zero specificity:
