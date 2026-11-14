@@ -145,7 +145,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ipa/*.ipa
             ${{ runner.temp }}/ipa/altstore.json
-          retention-days: 30
+          retention-days: 1
 
       # Same .ipa as a release download, so you get the file itself
       # instead of GitHub's ipa.zip wrapper.

@@ -140,7 +140,7 @@ jobs:
         with:
           name: ${{ matrix.platform }}
           path: out/*
-          retention-days: 30
+          retention-days: 1
 
   flatpak:
     needs: build
@@ -178,7 +178,7 @@ jobs:
         with:
           name: flatpak
           path: out/*.flatpak
-          retention-days: 30
+          retention-days: 1
 
   publish:
     needs: [build, flatpak]
