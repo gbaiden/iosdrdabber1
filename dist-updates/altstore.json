@@ -27,6 +27,15 @@
       },
       "versions": [
         {
+          "version": "1.4.0",
+          "buildVersion": "33",
+          "date": "2026-10-24",
+          "localizedDescription": "• Dark and tinted app icons: the icon now follows your home screen, with a dark version for dark mode and a tinted one that matches your accent colour\n• The light icon has black whiskers so it stands out on a pale background\n• OBS overlays update the moment something changes instead of polling, so they're far lighter on the connection",
+          "downloadURL": "https://update.skrunk.org/ios/skrunkcontrollerv1.4.0.ipa",
+          "size": 5984304,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.3.5",
           "buildVersion": "31",
           "date": "2026-10-15",

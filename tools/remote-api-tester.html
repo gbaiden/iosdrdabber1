@@ -279,7 +279,40 @@ let autoTimer = null;
 $("#auto").onchange = () => { clearInterval(autoTimer); if ($("#auto").checked) { getState(false); autoTimer = setInterval(() => getState(false), 2000); } };
 
 // ---- http ------------------------------------------------------------------
+// Local mode: when the address points at 127.0.0.1 / localhost, talk the
+// desktop app's local server (GET /state, POST /command with the token in the
+// body) instead of the Supabase cloud shape. Reads need no key at all.
+function isLocal() {
+  return /(?:^|\/\/)(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test($("#base").value.trim());
+}
+async function localCall(method, path, body, label, {log = true, key} = {}) {
+  const base = $("#base").value.trim().replace(/\/$/, "");
+  const t0 = performance.now();
+  let status = 0, data = null;
+  try {
+    if (method === "POST" && path.indexOf("/v1/command") === 0) {
+      const k = key ?? $("#key").value.trim();
+      const r = await fetch(base + "/command", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: k, action: body && body.action, args: (body && body.args) || {} }),
+      });
+      status = r.status; data = await r.json().catch(() => null);
+    } else if (method === "GET" && path === "/v1/state") {
+      const r = await fetch(base + "/state");
+      status = r.status; data = await r.json().catch(() => null);
+    } else {
+      data = { error: "local", message: "Only Get state and the command buttons work against the local server." };
+    }
+  } catch (e) {
+    data = { error: "network", message: String(e.message || e) + " (is the desktop app running with Local on?)" };
+  }
+  const ms = Math.round(performance.now() - t0);
+  if (log) addLog(label, status, ms, data, body);
+  return { status, data, ms };
+}
 async function call(method, path, body, label, {log = true, key} = {}) {
+  if (isLocal()) return localCall(method, path, body, label, {log, key});
   const base = $("#base").value.trim().replace(/\/$/, "");
   const k = key ?? $("#key").value.trim();
   const headers = {};
@@ -309,6 +342,17 @@ async function cmd(action, args) {
 // count against the 500 API calls a day, so auto refresh can run all day.
 const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc";
 async function getState(log) {
+  if (isLocal()) {
+    const base = $("#base").value.trim().replace(/\/$/, "");
+    const t0 = performance.now();
+    let status = 0, data = null;
+    try { const r = await fetch(base + "/state"); status = r.status; data = await r.json().catch(() => null); }
+    catch (e) { data = { error: "network", message: String(e.message || e) }; }
+    if (log) addLog("state (local)", status, Math.round(performance.now() - t0), data, null);
+    if (status === 200 && data) showState(data);
+    else setOnline(null, status ? `HTTP ${status}` : "can't reach");
+    return;
+  }
   const db = $("#base").value.trim().replace(/\/functions\/v1\/rig-api\/?$/, "");
   const t0 = performance.now();
   let status = 0, data = null;
@@ -327,6 +371,18 @@ async function getState(log) {
 }
 
 async function openapi() {
+  if (isLocal()) {
+    const base = $("#base").value.trim().replace(/\/$/, "");
+    const t0 = performance.now();
+    try {
+      const r = await fetch(base + "/state"); const d = await r.json().catch(() => null);
+      if (r.status === 200) note("Local server reachable. Use Get state and the command buttons.", 200, Math.round(performance.now() - t0), d);
+      else note(`Local server answered HTTP ${r.status}.`, r.status, Math.round(performance.now() - t0), d);
+    } catch (e) {
+      note("Can't reach the local server at " + base + ". Is the desktop app running with Local on?", 0, Math.round(performance.now() - t0), { error: String(e.message || e) });
+    }
+    return;
+  }
   const r = await call("GET", "/v1/openapi.json", null, "openapi", { log: false });
   if (r.status === 200 && r.data && r.data.openapi) {
     note(`Deployed. ${Object.keys(r.data["x-actions"] || {}).length} actions available.`, 200, r.ms, r.data["x-actions"]);
@@ -388,6 +444,10 @@ function note(text, status, ms = 0, data) { addLog(text, status, ms, data ?? {},
 // ---- safety ----------------------------------------------------------------
 async function safety() {
   const out = $("#safety"); out.innerHTML = "";
+  if (isLocal()) {
+    note("Safety checks test the cloud API's key auth; they don't apply to the local server (reads are open, control uses the local token).", 0);
+    return;
+  }
   const tests = [
     ["no key → 401", () => call("GET", "/v1/state", null, "", { log:false, key:"" }), r => r.status === 401],
     ["fake key → 401", () => call("GET", "/v1/state", null, "", { log:false, key:"skr_thisisnotarealkeyatall1234" }), r => r.status === 401],

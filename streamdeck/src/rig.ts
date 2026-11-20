@@ -15,7 +15,8 @@ const API = `${DB}/functions/v1/rig-api`;
 const ANON =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc";
 
-const POLL_MS = 1000;
+const POLL_MS = 5000;        // cloud reads are throttled server-side (part40); poll gently
+const LOCAL_POLL_MS = 150;   // local is the user's own machine over 127.0.0.1; poll fast
 
 export interface ProfileInfo {
   name: string | null;
@@ -78,6 +79,9 @@ class Rig {
   /** Countdown seen while firing; once it starts dropping we're past heat-up. */
   private lastCountdown: number | null = null;
   private countingDown = false;
+  private local = false;
+  private localPort = 8787;
+  private localToken = "";
 
   get current(): View {
     return this.view;
@@ -87,15 +91,39 @@ class Rig {
     const k = (key ?? "").trim();
     if (k === this.key) return;
     this.key = k;
-    this.set({ phase: k ? this.view.phase : "nokey", state: k ? this.view.state : null });
-    if (k) void this.poll();
+    const active = this.local || !!k;
+    this.set({ phase: active ? this.view.phase : "nokey", state: active ? this.view.state : null });
+    if (active) void this.poll();
+  }
+
+  /** Switch between cloud and the desktop app's local server (127.0.0.1). */
+  setLocal(local: boolean, port?: number, token?: string): void {
+    const p = Number(port) || 8787;
+    const t = (token ?? "").trim();
+    if (local === this.local && p === this.localPort && t === this.localToken) return;
+    this.local = local;
+    this.localPort = p;
+    this.localToken = t;
+    if (this.timer) this.startTimer();   // re-arm at the new interval
+    const active = this.local || !!this.key;
+    this.set({ phase: active ? this.view.phase : "nokey", state: active ? this.view.state : null });
+    if (active) void this.poll();
+  }
+
+  private pollInterval(): number {
+    return this.local ? LOCAL_POLL_MS : POLL_MS;
+  }
+
+  private startTimer(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = setInterval(() => void this.poll(), this.pollInterval());
   }
 
   /** Each visible key or dial holds the reader open while it's on screen. */
   hold(): void {
     this.users++;
     if (!this.timer) {
-      this.timer = setInterval(() => void this.poll(), POLL_MS);
+      this.startTimer();
       void this.poll();
     }
   }
@@ -120,32 +148,34 @@ class Rig {
   }
 
   async poll(): Promise<void> {
-    if (!this.key) return this.set({ phase: "nokey", state: null });
+    if (!this.local && !this.key) return this.set({ phase: "nokey", state: null });
     if (this.inFlight) return;
     this.inFlight = true;
     try {
-      const r = await fetch(`${DB}/rest/v1/rpc/remote_read_state`, {
-        method: "POST",
-        headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_key: this.key }),
-        signal: AbortSignal.timeout(8000),
-      });
+      const r = this.local
+        ? await fetch(`http://127.0.0.1:${this.localPort}/state`, { signal: AbortSignal.timeout(8000) })
+        : await fetch(`${DB}/rest/v1/rpc/remote_read_state`, {
+            method: "POST",
+            headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ p_key: this.key }),
+            signal: AbortSignal.timeout(8000),
+          });
       const data = (await r.json().catch(() => ({}))) as {
         message?: string; online?: boolean; state?: RigState | null;
       };
-      if (r.status === 404) return this.set({ phase: "setup", state: null });
+      if (!this.local && r.status === 404) return this.set({ phase: "setup", state: null });
       if (!r.ok) {
-        if (r.status === 401 || r.status === 403 || /bad key/.test(data.message ?? "")) {
+        if (!this.local && (r.status === 401 || r.status === 403 || /bad key/.test(data.message ?? ""))) {
           return this.set({ phase: "badkey", state: null });
         }
-        return this.set({ phase: "neterr", state: this.view.state });
+        return this.set({ phase: this.local ? "appoff" : "neterr", state: this.view.state });
       }
       const s = data.state ?? null;
       if (!data.online || !s) return this.set({ phase: "appoff", state: null });
       if (!s.connected || !(s.temperature > 0)) return this.set({ phase: "asleep", state: null });
       this.set({ phase: this.firingPhase(s), state: s });
     } catch {
-      this.set({ phase: "neterr", state: this.view.state });
+      this.set({ phase: this.local ? "appoff" : "neterr", state: this.view.state });
     } finally {
       this.inFlight = false;
     }
@@ -165,6 +195,24 @@ class Rig {
   }
 
   async command(action: string, args: Record<string, unknown> = {}): Promise<CommandResult> {
+    if (this.local) {
+      if (!this.localToken) return { ok: false, short: "SET TOKEN" };
+      try {
+        const r = await fetch(`http://127.0.0.1:${this.localPort}/command`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: this.localToken, action, args }),
+          signal: AbortSignal.timeout(30000),
+        });
+        const data = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        void this.poll();
+        if (r.ok && data.ok !== false) return { ok: true };
+        if (r.status === 401) return { ok: false, short: "BAD TOKEN", message: data.error };
+        return { ok: false, short: shortFor(r.status, data.error ?? ""), message: data.error };
+      } catch {
+        return { ok: false, short: "NO APP" };
+      }
+    }
     if (!this.key) return { ok: false, short: "SET KEY" };
     try {
       const r = await fetch(`${API}/v1/command`, {

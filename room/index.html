@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0e1016">
+<title>Rig Room · Skrunk's Switch Controller</title>
+<!--
+  Rig Room: friends' rigs in one room.
+
+  Everyone joins with their own API key (Social > Profile > Advanced in the
+  app). Keys never leave each person's browser: each browser reads its own
+  rig and shares only what's on screen (temp, status, profile, round stats)
+  with the room over Supabase Realtime. Nothing is stored on a server.
+
+  The room is in one mode at a time, picked by the host (whoever's been in
+  the room longest):
+    Hang out  everyone's rig, live
+    Sync      the room profile: the host shares theirs, a custom one, or a
+              roulette pick, and it goes on every rig whose owner ticked
+              "room can set my profile" (Settings or Fire key). Your own
+              profile is saved in this browser first and put back when the
+              room profile is cleared, when you leave, or next time you
+              open the page.
+    Race      seconds spent dabbing (at temp), sessions and peak temp, as bars
+  Fire together works in any mode: a countdown for everyone, and rigs whose
+  owner ticked auto fire (Fire key) start at zero.
+
+  Commands go through rig-api, so the app's button rules all apply (nothing
+  changes the heat mid-session, start needs the rig idle, and so on).
+-->
+<style>
+@font-face{font-family:Inter;src:url(/fonts/inter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{
+  --bg:#0e1016;--surface:#161922;--surface-2:#1d212c;--raised:#262b38;
+  --line:rgba(255,255,255,.07);--line-2:rgba(255,255,255,.12);
+  --text:#e8eaf0;--body:#c4c9d6;--muted:#8a90a0;--faint:#5a6070;
+  --purple:#a855f7;--purple-2:#9333ea;--lav:#c084fc;
+  --fire:#ff6b35;--warm:#fb923c;--ok:#86efac;--bad:#fca5a5;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{overflow-x:clip}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
+  font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto;padding:14px 16px 64px}
+button{font:inherit}
+input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line-2);border-radius:8px;padding:9px 11px;outline:none;min-width:0;width:100%}
+input:focus,select:focus{border-color:var(--purple)}
+input::placeholder{color:var(--faint)}
+
+/* header */
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:4px 0 14px}
+.brand{font-weight:700;font-size:17px;letter-spacing:-.01em}
+.brand span{color:var(--muted);font-weight:500;font-size:13px;margin-left:6px}
+.hright{display:flex;align-items:center;gap:8px}
+.code{font-family:var(--mono);font-size:14px;letter-spacing:.1em;color:var(--body);background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+
+/* buttons */
+.btn{border:0;border-radius:8px;padding:9px 14px;background:var(--purple);color:#fff;font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap}
+.btn:hover:not(:disabled){background:var(--purple-2)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.quiet{background:var(--surface-2);color:var(--text);border:1px solid var(--line-2)}
+.btn.quiet:hover:not(:disabled){background:var(--raised)}
+.btn.fire{background:var(--fire)}
+.btn.fire:hover:not(:disabled){background:#f05a24}
+.btn.small{padding:6px 10px;font-size:12.5px;border-radius:6px}
+.btn.link{background:none;color:var(--muted);padding:6px 4px}
+.btn.link:hover:not(:disabled){color:var(--text);background:none}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.title{margin:0 0 10px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.note{color:var(--faint);font-size:12.5px;margin:6px 0 0}
+.muted{color:var(--muted)}
+.err{background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.3);color:var(--bad);border-radius:8px;padding:9px 11px;font-size:13px;margin:10px 0 0}
+.row{display:flex;gap:8px;align-items:center}
+.row > input{flex:1}
+
+/* join */
+.join{max-width:420px;margin:7vh auto 0}
+.join h1{font-size:24px;letter-spacing:-.02em;margin:0 0 4px}
+.join .lead{color:var(--muted);margin:0 0 16px;font-size:14px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field label{font-size:12px;font-weight:600;color:var(--muted)}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--body);cursor:pointer}
+.check input{width:auto;margin-top:3px;accent-color:var(--purple);padding:0}
+.or{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:12px;margin:14px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+
+/* mode bar */
+.modebar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:none;color:var(--muted);padding:7px 14px;border-radius:7px;font-weight:600;font-size:13.5px;cursor:pointer}
+.seg button.on{background:var(--raised);color:var(--text)}
+.seg button:disabled{cursor:default}
+.seg button:disabled:not(.on){opacity:.55}
+.modeinfo{font-size:12.5px;color:var(--muted)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{font-size:12px;padding:4px 9px;border-radius:99px;background:var(--surface);border:1px solid var(--line);color:var(--body)}
+.chip b{font-weight:600;color:var(--text)}
+
+/* member cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.m{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 14px;display:flex;flex-direction:column;gap:2px}
+.m.hot{border-color:rgba(251,146,60,.45)}
+.m.dab{border-color:var(--fire)}
+.m-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.m-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-name em{font-style:normal;color:var(--lav);font-weight:500;font-size:12px;margin-left:5px}
+.tag{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--faint)}
+.tag.host{color:var(--lav)}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.st i{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+.st.on i{background:var(--ok)}
+.st.hot i{background:var(--warm)}
+.st.dab i{background:var(--fire)}
+.m-temp{font-size:32px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1;margin-top:6px}
+.m-temp small{font-size:14px;color:var(--muted);font-weight:600;margin-left:2px}
+.m-temp .left{float:right;font-size:13px;font-weight:600;color:var(--warm);letter-spacing:0;margin-top:10px;font-family:var(--mono)}
+.m-sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-sync{font-size:12px;margin-top:6px;color:var(--faint)}
+.m-sync:empty{display:none}
+.m-sync.on{color:var(--lav)}
+.m-sync.wait{color:var(--warm)}
+.m-opts{border-top:1px solid var(--line);margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:6px}
+.m-opts .check{font-size:12.5px}
+
+/* sync */
+.sync{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px;margin-bottom:14px}
+@media (max-width:760px){.sync{grid-template-columns:1fr}}
+.rp{display:flex;flex-direction:column;justify-content:center;min-height:120px}
+.rp .big{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.rp .sub{color:var(--muted);font-size:13px}
+.three{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px}
+.three label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.picker{display:flex;flex-direction:column;gap:10px}
+.picker .row .btn{flex:1}
+.mine{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.mine .muted{font-size:12.5px}
+
+/* race */
+.racehead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.clock{font-family:var(--mono);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.clock span{font-family:Inter,system-ui,sans-serif;font-size:12px;color:var(--muted);font-weight:500;margin-left:8px}
+.race{position:relative}
+.lane{position:absolute;left:0;right:0;height:64px;transition:top .45s ease}
+.lane .who{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px}
+.lane .nm{font-weight:600;display:flex;align-items:baseline;gap:8px;min-width:0}
+.lane .nm span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lane .live{font-style:normal;font-size:12px;color:var(--muted);font-weight:500;white-space:nowrap}
+.lane .live.dab{color:var(--fire)}
+.lane .val{font-family:var(--mono);font-size:15px;font-weight:600;white-space:nowrap}
+.lane .meta{font-size:11.5px;color:var(--faint);margin-top:4px}
+.bar{height:12px;border-radius:6px;background:var(--surface-2);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:6px;background:var(--raised);transition:width .6s ease}
+.lane.lead .bar i{background:var(--purple)}
+.lane.dabbing .bar i{background:var(--fire)}
+.empty{color:var(--muted);font-size:13.5px;padding:20px 0;text-align:center}
+
+/* fire countdown */
+.count{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:rgba(14,16,22,.88)}
+.count.show{display:grid}
+.count .n{font-size:min(36vw,220px);font-weight:800;letter-spacing:-.05em;line-height:1;text-align:center;font-variant-numeric:tabular-nums}
+.count .n.go{color:var(--fire)}
+.count .sub{text-align:center;color:var(--muted);font-weight:600;margin-top:10px}
+
+/* restore banner, toast */
+.banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line-2);border-left:3px solid var(--lav);border-radius:10px;padding:11px 14px;margin-bottom:14px;font-size:13.5px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--raised);border:1px solid var(--line-2);color:var(--text);padding:10px 16px;border-radius:10px;font-size:13.5px;z-index:70;max-width:92vw}
+.toast.bad{border-color:rgba(248,113,113,.5);color:var(--bad)}
+.hidden{display:none !important}
+@media (max-width:520px){
+  .seg button{padding:7px 11px}
+  .m-temp{font-size:28px}
+  .clock{font-size:19px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">Rig Room<span>beta</span></div>
+    <div class="hright" id="roomBar" hidden>
+      <span class="code" id="codeText"></span>
+      <button class="btn quiet small" id="copyLink">Copy invite</button>
+      <button class="btn link small" id="leaveBtn">Leave</button>
+    </div>
+  </header>
+
+  <div id="restoreBanner" class="banner hidden">
+    <span id="restoreText"></span>
+    <div class="row"><button class="btn small" id="restoreNow">Put it back</button><button class="btn link small" id="restoreForget">Forget it</button></div>
+  </div>
+
+  <!-- --------------------------------------------------------------- join -->
+  <section id="joinView" class="join">
+    <h1>Rig Room</h1>
+    <p class="lead">Your rig and your friends' rigs, live in one room.</p>
+    <div class="card">
+      <div class="field">
+        <label for="nameIn">Your name</label>
+        <input id="nameIn" maxlength="24" placeholder="What the room calls you" autocomplete="nickname">
+      </div>
+      <div class="field">
+        <label for="keyIn">API key</label>
+        <input id="keyIn" type="password" placeholder="skr_..." autocomplete="off" spellcheck="false">
+        <span class="note">From the app: Social &gt; Profile &gt; Advanced. It stays in this browser and nobody in the room sees it. The app needs to be open with remote control on.</span>
+      </div>
+      <label class="check"><input type="checkbox" id="rememberIn"> Remember my name and key on this device</label>
+      <div id="joinErr" class="err hidden"></div>
+      <div style="margin-top:14px"><button class="btn" id="makeBtn" style="width:100%">Make a room</button></div>
+      <div class="or">or join one</div>
+      <div class="row">
+        <input id="codeIn" maxlength="8" placeholder="Room code" style="text-transform:uppercase;letter-spacing:.1em;font-family:var(--mono)">
+        <button class="btn quiet" id="joinBtn">Join</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- --------------------------------------------------------------- room -->
+  <section id="roomView" class="hidden">
+    <div class="modebar">
+      <div class="seg" id="modes">
+        <button data-m="hang" class="on">Hang out</button><button data-m="sync">Sync</button><button data-m="race">Race</button>
+      </div>
+      <div class="row">
+        <span class="modeinfo" id="modeInfo"></span>
+        <button class="btn fire small" id="fireAll" hidden>Fire together</button>
+      </div>
+    </div>
+    <div class="chips" id="chips"></div>
+
+    <!-- sync mode -->
+    <div class="sync" id="syncView" hidden>
+      <div class="card rp" id="roomProfile"></div>
+      <div class="card" id="pickerCard">
+        <p class="title">Pick the room profile</p>
+        <div class="picker">
+          <div class="mine" id="mine"></div>
+          <div class="three">
+            <label>Mode<select id="cMode"><option value="steady">Steady</option><option value="ascent">Ascent</option><option value="descent">Descent</option><option value="hill">Hill</option><option value="valley">Valley</option></select></label>
+            <label>Temp °F<input id="cTemp" type="number" min="300" max="650" step="5" value="480"></label>
+            <label>Hold s<input id="cHold" type="number" min="15" max="90" step="5" value="30"></label>
+          </div>
+          <div class="row"><button class="btn quiet" id="shareCustom">Use this</button><button class="btn quiet" id="roulette">Roulette</button></div>
+          <button class="btn link" id="clearSync" style="align-self:flex-start">Clear it, everyone back to their own</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- race mode -->
+    <div class="card" id="raceView" hidden>
+      <div class="racehead">
+        <div class="clock" id="clock">0:00<span>no round yet</span></div>
+        <div class="row" id="raceCtl"><button class="btn" id="roundStart">Start round</button><button class="btn quiet" id="roundEnd">End round</button></div>
+      </div>
+      <div class="race" id="race"></div>
+      <p class="empty" id="raceEmpty">Waiting for the host to start a round. Seconds spent dabbing (at temp) count.</p>
+    </div>
+
+    <!-- hang out + sync: the people -->
+    <div class="cards" id="cards"></div>
+  </section>
+</div>
+
+<div class="count" id="count"><div><div class="n" id="countN">5</div><div class="sub" id="countSub"></div></div></div>
+
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+// ------------------------------------------------------------------ config
+const DB = "https://rvhzqvhigfseqgtpkmhl.supabase.co";
+const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc";
+const q = new URLSearchParams(location.search);
+const RIG = (q.get("db") || DB).replace(/\/$/, "");   // ?db= only for testing
+const READ_MS = 1000;          // the app publishes every second
+const SEND_MIN_MS = 1500;      // own status to the room at most this often...
+const HEARTBEAT_MS = 10000;    // ...and at least this often
+const GONE_MS = 25000;
+const CODE_ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const MODES = ["steady", "ascent", "descent", "hill", "valley"];
+
+const $ = (id) => document.getElementById(id);
+const ls = {
+  get(k) { try { return JSON.parse(localStorage.getItem("room_" + k)); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem("room_" + k) : localStorage.setItem("room_" + k, JSON.stringify(v)); } catch {} },
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : "";
+const clock = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const secs = (s) => { s = Math.round(s); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
+function toast(msg, bad) {
+  document.querySelectorAll(".toast").forEach((t) => t.remove());
+  const t = document.createElement("div"); t.className = "toast" + (bad ? " bad" : ""); t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), bad ? 6000 : 3200);
+}
+
+// ------------------------------------------------------------------ rig I/O
+let KEY = "";
+async function readRig() {
+  const r = await fetch(RIG + "/rest/v1/rpc/remote_read_state", {
+    method: "POST", cache: "no-store",
+    headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_key: KEY }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403 || /bad key/i.test(data.message || "")) throw Object.assign(new Error("That API key doesn't work. Check it in the app (Social > Profile > Advanced)."), { badKey: true });
+  if (!r.ok) throw new Error(data.message || "Couldn't reach your rig (" + r.status + ")");
+  return data;
+}
+async function command(action, args = {}) {
+  const r = await fetch(RIG + "/functions/v1/rig-api/v1/command", {
+    method: "POST", headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ action, args }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403) throw new Error("Your key can't do that. It needs a Settings or Fire key.");
+  if (r.status === 409) throw new Error("The app isn't open with remote control on.");
+  if (!r.ok) throw new Error(j.error || j.message || "The rig refused it (" + r.status + ")");
+  return j;
+}
+
+// profiles as the room passes them around: {mode, temp, hold_time, curve, name}
+function profileFrom(s) {
+  const p = s && s.profiles && s.profiles[s.profile];
+  if (!p || !p.mode) return null;
+  return { name: p.name || null, mode: p.mode, temp: p.temp, hold_time: p.hold_time, curve: p.curve };
+}
+function describe(p) {
+  if (!p) return "";
+  if (p.mode === "custom") return "Custom curve" + (p.curve ? " · " + p.curve.length + " points" : "");
+  return cap(p.mode) + " · " + p.temp + "°F" + (p.hold_time ? " · " + p.hold_time + "s" : "");
+}
+// Mode first (temp is refused on Custom), then temp, then hold. Custom is its curve.
+async function applyProfile(p, slot) {
+  if (p.mode === "custom") {
+    if (!p.curve || p.curve.length < 2) throw new Error("That custom profile has no curve.");
+    await command("set_curve", { points: p.curve, profile: slot });
+    return;
+  }
+  await command("set_mode", { mode: p.mode, profile: slot });
+  if (p.temp) await command("set_temperature", { temp: Math.round(p.temp), profile: slot });
+  if (p.hold_time) await command("set_hold_time", { seconds: Math.max(15, Math.min(90, Math.round(p.hold_time))), profile: slot });
+}
+
+// ------------------------------------------------------------------ me
+const me = {
+  id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(),   // per tab
+  name: "", joinedAt: 0, state: null, phase: "offline", reached: false, lastCountdown: 0,
+  round: null, sync: false, fire: false,
+  syncState: "off",       // off | on | wait | fail
+  appliedSyncId: null,
+};
+
+function phaseOf(r) {
+  const s = r && r.online ? r.state : null;
+  if (!s) return { phase: "offline", s: null };
+  if (!(s.connected && s.temperature > 0)) return { phase: "norig", s };
+  if (!s.heating) { me.reached = false; return { phase: "standby", s }; }
+  const target = (s.profiles && s.profiles[s.profile] && s.profiles[s.profile].temp) || s.target_temp;
+  if (!me.reached && (s.countdown < me.lastCountdown || (target && s.temperature >= target - 3))) me.reached = true;
+  me.lastCountdown = s.countdown;
+  return { phase: me.reached ? "dabbing" : "heating", s };
+}
+
+// ------------------------------------------------------------------ your own profile, kept safe
+// Saved per API key before the room first changes your profile.
+const restoreKey = () => "restore_" + (KEY ? KEY.slice(-8) : "none");
+const pendingRestore = () => KEY ? ls.get(restoreKey()) : null;
+const setRestore = (v) => { if (KEY) ls.set(restoreKey(), v); };
+let restoreAfterSession = false, restoreOnLoad = false, busyApplying = false;
+
+async function restoreMine(quiet) {
+  const saved = pendingRestore();
+  if (!saved) { me.appliedSyncId = null; me.syncState = "off"; return; }
+  if (me.state && me.state.heating) { restoreAfterSession = true; return; }
+  busyApplying = true;
+  try {
+    await applyProfile(saved.profile, saved.slot);
+    setRestore(null); restoreAfterSession = false; me.appliedSyncId = null; me.syncState = "off";
+    if (!quiet) toast("Your own profile is back on.");
+  } catch (e) { toast("Couldn't put your profile back: " + e.message, true); }
+  finally { busyApplying = false; renderRestore(); sendStatus(true); render(); }
+}
+function renderRestore() {
+  const saved = pendingRestore();
+  $("restoreBanner").classList.toggle("hidden", !saved || !!channel);
+  if (saved) $("restoreText").textContent = "A room changed your profile " + saved.slot + ". Your own one (" + describe(saved.profile) + ") is saved here.";
+}
+
+// ------------------------------------------------------------------ room
+const sb = createClient(DB, ANON, { auth: { persistSession: false }, realtime: { params: { eventsPerSecond: 10 } } });
+let channel = null, code = "", hostId = null;
+const members = new Map();     // id -> {id, name, joinedAt, present, st, seen}
+// What the host shares: the mode, the round, the room profile.
+let room = { mode: "hang", round: null, sync: null };   // sync: {id, profile, label, by}
+
+const isHost = () => hostId === me.id;
+function pickHost() {
+  const list = [...members.values()].filter((m) => m.present).sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : 1));
+  hostId = list.length ? list[0].id : me.id;
+}
+const nameOf = (id) => id === me.id ? "You" : (members.get(id) && members.get(id).name) || "The host";
+function send(event, payload) { if (channel) channel.send({ type: "broadcast", event, payload: { ...payload, from: me.id } }); }
+function shareRoom() { if (isHost()) send("room", { room }); }
+function setRoom(next) { const n = { ...room, ...next }; adopt(n, true); shareRoom(); }
+
+async function joinRoom(c) {
+  code = c; me.joinedAt = Date.now(); members.clear();
+  room = { mode: "hang", round: null, sync: null };
+  channel = sb.channel("rigroom:" + code, { config: { broadcast: { self: false }, presence: { key: me.id } } });
+  channel.on("presence", { event: "sync" }, () => {
+    const st = channel.presenceState(), present = new Set(Object.keys(st));
+    for (const [id, metas] of Object.entries(st)) {
+      const meta = metas[0] || {};
+      const m = members.get(id) || { id, st: null, seen: 0 };
+      m.name = meta.name || m.name || "Someone"; m.joinedAt = meta.joinedAt || m.joinedAt || Date.now(); m.present = true;
+      members.set(id, m);
+    }
+    for (const m of members.values()) m.present = present.has(m.id);
+    pickHost();
+    if (isHost()) shareRoom();
+    render();
+  });
+  channel.on("presence", { event: "join" }, () => { if (isHost()) setTimeout(shareRoom, 400); });
+  channel.on("broadcast", { event: "st" }, ({ payload }) => {
+    const m = members.get(payload.from) || { id: payload.from, joinedAt: Date.now(), present: true };
+    m.st = payload; m.name = payload.name || m.name; m.seen = Date.now();
+    members.set(payload.from, m); renderSoon();
+  });
+  channel.on("broadcast", { event: "room" }, ({ payload }) => { if (payload.from === hostId) adopt(payload.room, false); });
+  channel.on("broadcast", { event: "fire" }, ({ payload }) => { if (payload.from === hostId) onFire(); });
+  await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("Couldn't connect to the room. Check your connection and try again.")), 12000);
+    channel.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") { clearTimeout(t); await channel.track({ name: me.name, joinedAt: me.joinedAt }); resolve(); }
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") { clearTimeout(t); reject(new Error("Couldn't connect to the room (" + status + ").")); }
+    });
+  });
+  members.set(me.id, { id: me.id, name: me.name, joinedAt: me.joinedAt, present: true, st: null, seen: Date.now() });
+  history.replaceState(null, "", location.pathname + "?r=" + code);
+  $("codeText").textContent = code;
+  $("joinView").classList.add("hidden"); $("roomView").classList.remove("hidden"); $("roomBar").hidden = false;
+  pickHost(); render(); renderRestore(); sendStatus(true);
+}
+
+async function leaveRoom() {
+  if (channel) { await channel.untrack().catch(() => {}); sb.removeChannel(channel); }
+  channel = null; members.clear(); room = { mode: "hang", round: null, sync: null };
+  history.replaceState(null, "", location.pathname);
+  $("roomView").classList.add("hidden"); $("joinView").classList.remove("hidden"); $("roomBar").hidden = true;
+  await restoreMine(false);
+  renderRestore();
+}
+
+// The host's room state arrives (or the host changed it here).
+function adopt(next, mine) {
+  const prev = room;
+  room = { mode: next.mode || "hang", round: next.round || null, sync: next.sync || null };
+  const r = room.round, pr = prev.round;
+  if (r && !r.endedAt && (!me.round || me.round.id !== r.id)) me.round = { id: r.id, secs: 0, sessions: 0, peak: 0 };
+  if (r && r.endedAt && pr && pr.id === r.id && !pr.endedAt) setTimeout(announceWinner, mine ? 0 : 800);
+  const sid = room.sync && room.sync.id, psid = prev.sync && prev.sync.id;
+  if (sid && sid !== psid && !mine) toast(nameOf(room.sync.by) + " set the room profile: " + describe(room.sync.profile));
+  if (!sid && psid && !mine) toast("Room profile cleared");
+  syncNow();
+  render();
+}
+
+// ------------------------------------------------------------------ sync
+// Keep my rig matching the room: room profile on if I opted in, mine back if not.
+async function syncNow() {
+  if (busyApplying || !channel) return;
+  const want = me.sync && room.sync ? room.sync : null;
+  const s = me.state;
+  if (want && me.appliedSyncId !== want.id) {
+    if (!s || !s.connected) { me.syncState = "fail"; return; }
+    if (s.heating) { me.syncState = "wait"; return; }
+    busyApplying = true; me.syncState = "wait"; sendStatus(true);
+    try {
+      if (!pendingRestore()) { const mine = profileFrom(s); if (mine) setRestore({ slot: s.profile, profile: mine, savedAt: Date.now() }); }
+      await applyProfile(want.profile, s.profile);
+      me.appliedSyncId = want.id; me.syncState = "on";
+      toast("Room profile is on your rig: " + describe(want.profile));
+    } catch (e) { me.syncState = "fail"; toast("Couldn't put the room profile on: " + e.message, true); }
+    finally { busyApplying = false; sendStatus(true); render(); }
+  } else if (!want && pendingRestore()) {
+    await restoreMine(false);
+  } else if (!want) {
+    me.syncState = "off";
+  }
+}
+
+// ------------------------------------------------------------------ fire together
+let fireTimer = null;
+function onFire() {
+  const box = $("count"), n = $("countN");
+  const willFire = me.fire && me.state && me.state.connected && !me.state.heating;
+  $("countSub").textContent = willFire ? "Your rig starts at zero" : "Fire together";
+  let k = 5; n.textContent = k; n.className = "n"; box.classList.add("show");
+  clearInterval(fireTimer);
+  fireTimer = setInterval(() => {
+    k--;
+    if (k > 0) { n.textContent = k; return; }
+    clearInterval(fireTimer);
+    n.textContent = "Go"; n.className = "n go";
+    if (willFire && me.fire && me.state && !me.state.heating) command("start").catch((e) => toast("Didn't fire: " + e.message, true));
+    setTimeout(() => box.classList.remove("show"), 1000);
+  }, 1000);
+}
+
+// ------------------------------------------------------------------ the loop
+let lastSendAt = 0, lastSig = "", readErr = false, lastRead = 0;
+async function tick() {
+  if (!KEY) return;
+  let r = null;
+  try { r = await readRig(); readErr = false; }
+  catch (e) { if (!readErr) { toast(e.message, true); readErr = true; } if (e.badKey) return; }
+  const now = Date.now(), dt = lastRead ? Math.min(2, (now - lastRead) / 1000) : 0; lastRead = now;
+  const prev = me.phase;
+  const { phase, s } = phaseOf(r);
+  me.phase = phase; me.state = s;
+  const rd = room.round;
+  if (me.round && rd && !rd.endedAt && rd.id === me.round.id && phase === "dabbing") {
+    me.round.secs += dt;
+    if (prev !== "dabbing") me.round.sessions++;
+    me.round.peak = Math.max(me.round.peak, s.temperature);
+  }
+  if (s && !s.heating) {
+    if (restoreAfterSession && pendingRestore() && !(me.sync && room.sync)) { restoreAfterSession = false; restoreMine(false); }
+    else syncNow();
+  }
+  if (!channel && restoreOnLoad && pendingRestore() && s && s.connected && !s.heating) { restoreOnLoad = false; restoreMine(false); }
+  sendStatus(false);
+  renderSoon();
+}
+
+function myStatus() {
+  const s = me.state, p = s && profileFrom(s);
+  return {
+    name: me.name, phase: me.phase,
+    temp: s && s.temperature > 0 ? Math.round(s.temperature) : null,
+    countdown: s && s.heating ? s.countdown : 0,
+    rig: s ? s.rig : null,
+    prof: s ? ((p && p.name ? p.name : "Profile " + s.profile) + (p ? " · " + describe(p) : "")) : "",
+    sync: me.sync, fire: me.fire, syncState: me.sync ? me.syncState : "off",
+    round: me.round ? { id: me.round.id, secs: Math.round(me.round.secs * 10) / 10, sessions: me.round.sessions, peak: me.round.peak } : null,
+  };
+}
+function sendStatus(force) {
+  if (!channel) return;
+  const st = myStatus(), now = Date.now();
+  const sig = JSON.stringify([st.phase, st.temp, st.countdown, st.prof, st.sync, st.fire, st.syncState, st.round && Math.floor(st.round.secs), st.round && st.round.sessions]);
+  const m = members.get(me.id); if (m) { m.st = st; m.seen = now; }
+  if (!(force || now - lastSendAt > HEARTBEAT_MS || (sig !== lastSig && now - lastSendAt >= SEND_MIN_MS))) return;
+  send("st", st); lastSendAt = now; lastSig = sig;
+}
+
+// ------------------------------------------------------------------ render
+let queued = false;
+function renderSoon() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
+const statusOf = (m) => m.id === me.id ? myStatus() : m.st;
+const PH = { offline: ["App closed", ""], norig: ["No rig connected", ""], standby: ["Standby", "on"], heating: ["Heating", "hot"], dabbing: ["Dabbing", "dab"] };
+
+function people() {
+  const now = Date.now();
+  return [...members.values()].filter((m) => m.present || now - (m.seen || 0) < GONE_MS)
+    .sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : a.joinedAt - b.joinedAt));
+}
+
+function render() {
+  if (!channel) return;
+  const host = isHost(), list = people();
+  document.querySelectorAll("#modes button").forEach((b) => { b.classList.toggle("on", b.dataset.m === room.mode); b.disabled = !host; });
+  $("modeInfo").textContent = host ? "You're the host" : nameOf(hostId) + " is hosting";
+  $("fireAll").hidden = !host;
+  // what's going on outside the current mode
+  const chips = [];
+  if (room.sync && room.mode !== "sync") chips.push(`Room profile <b>${esc(describe(room.sync.profile))}</b>`);
+  if (room.round && !room.round.endedAt && room.mode !== "race") chips.push(`Round going <b>${clock((Date.now() - room.round.startedAt) / 1000)}</b>`);
+  $("chips").innerHTML = chips.map((c) => `<span class="chip">${c}</span>`).join("");
+  $("chips").hidden = !chips.length;
+  $("syncView").hidden = room.mode !== "sync";
+  $("raceView").hidden = room.mode !== "race";
+  $("cards").hidden = room.mode === "race";
+  if (room.mode === "sync") renderSync(host);
+  if (room.mode === "race") renderRace(list, host);
+  else renderCards(list);
+}
+
+function renderCards(list) {
+  const box = $("cards"), ids = list.map((m) => m.id).join(",");
+  if (box.dataset.ids !== ids) {
+    box.dataset.ids = ids;
+    box.innerHTML = list.map((m) => `<div class="m" data-id="${esc(m.id)}">
+      <div class="m-top"><div class="m-name"></div><span class="tag"></span></div>
+      <div class="st"><i></i><span></span></div>
+      <div class="m-temp"></div><div class="m-sub"></div><div class="m-sync"></div>
+      ${m.id === me.id ? `<div class="m-opts">
+        <label class="check"><input type="checkbox" data-o="sync"><span>Room can set my profile <span class="muted">· Settings or Fire key</span></span></label>
+        <label class="check"><input type="checkbox" data-o="fire"><span>Auto fire with the room <span class="muted">· Fire key</span></span></label>
+      </div>` : ""}</div>`).join("");
+    const opts = box.querySelector(".m-opts");
+    if (opts) {
+      opts.querySelector('[data-o="sync"]').checked = me.sync;
+      opts.querySelector('[data-o="fire"]').checked = me.fire;
+      opts.addEventListener("change", onOpt);
+    }
+  }
+  for (const m of list) {
+    const el = box.querySelector(`[data-id="${CSS.escape(m.id)}"]`); if (!el) continue;
+    const st = statusOf(m), phase = st ? st.phase : "offline", [label, cls] = PH[phase];
+    el.className = "m" + (phase === "heating" ? " hot" : phase === "dabbing" ? " dab" : "");
+    el.querySelector(".m-name").innerHTML = esc(m.name || "Someone") + (m.id === me.id ? "<em>you</em>" : "");
+    const tag = el.querySelector(".tag"); tag.textContent = m.id === hostId ? "Host" : (st && st.rig) || ""; tag.className = "tag" + (m.id === hostId ? " host" : "");
+    const sEl = el.querySelector(".st"); sEl.className = "st " + cls; sEl.querySelector("span").textContent = label;
+    el.querySelector(".m-temp").innerHTML = st && st.temp
+      ? `${st.temp}<small>°F</small>${phase === "dabbing" && st.countdown ? `<span class="left">${st.countdown}s</span>` : ""}`
+      : `<span class="muted" style="font-size:20px;font-weight:600">--</span>`;
+    el.querySelector(".m-sub").textContent = st ? st.prof : "";
+    const sy = el.querySelector(".m-sync");
+    if (room.sync && st) {
+      const own = m.id === me.id ? "On your own profile" : "On their own profile";
+      const t = { on: ["On the room profile", "on"], wait: ["Room profile goes on after this session", "wait"], fail: ["Couldn't take the room profile", "wait"], off: [st.sync ? "Getting the room profile..." : own, ""] }[st.syncState || "off"];
+      sy.textContent = t[0]; sy.className = "m-sync " + t[1];
+    } else { sy.textContent = st && st.fire ? "Auto fire on" : ""; sy.className = "m-sync" + (st && st.fire ? " wait" : ""); }
+  }
+}
+function onOpt(e) {
+  const o = e.target.dataset.o;
+  if (o === "fire" && e.target.checked && !confirm("Auto fire starts your rig when the host calls Fire together.\n\nOnly turn it on while you're at your rig, with nothing near it that can burn.")) { e.target.checked = false; return; }
+  if (o === "sync") { me.sync = e.target.checked; ls.set("sync", me.sync); syncNow(); }
+  if (o === "fire") me.fire = e.target.checked;
+  sendStatus(true); render();
+}
+
+function renderSync(host) {
+  const rp = room.sync;
+  $("roomProfile").innerHTML = rp
+    ? `<p class="title">Room profile</p><div class="big">${esc(rp.label || (rp.profile.name ? rp.profile.name : cap(rp.profile.mode)))}</div><div class="sub">${esc(describe(rp.profile))} · from ${esc(nameOf(rp.by))}</div>
+       <p class="note">${me.sync ? ({ on: "It's on your rig.", wait: "Goes on your rig when your session ends.", fail: "Couldn't put it on your rig.", off: "Putting it on your rig..." }[me.syncState] || "") : "Tick “Room can set my profile” on your card to get it."}</p>`
+    : `<p class="title">Room profile</p><div class="big muted">None yet</div><div class="sub">${host ? "Pick one, and it goes on every rig that's opted in." : "Waiting for " + esc(nameOf(hostId)) + " to pick one."}</div>`;
+  $("pickerCard").hidden = !host;
+  const mine = me.state && profileFrom(me.state);
+  $("mine").innerHTML = mine
+    ? `<div><b>${esc(mine.name || "Your profile " + me.state.profile)}</b><div class="muted">${esc(describe(mine))}</div></div><button class="btn small" id="shareMine">Use mine</button>`
+    : `<span class="muted">Connect your rig to share your own profile.</span>`;
+  const b = $("shareMine"); if (b) b.onclick = () => { const p = me.state && profileFrom(me.state); if (p) pickSync(p, p.name || null); };
+  $("clearSync").disabled = !rp;
+}
+
+function renderRace(list, host) {
+  $("raceCtl").hidden = !host;
+  const rd = room.round, live = rd && !rd.endedAt;
+  $("roundStart").disabled = !!live; $("roundEnd").disabled = !live;
+  $("clock").innerHTML = rd ? `${clock(((rd.endedAt || Date.now()) - rd.startedAt) / 1000)}<span>${live ? "round going" : "final"}</span>` : `0:00<span>no round yet</span>`;
+  const race = $("race");
+  if (!rd) { race.innerHTML = ""; race.style.height = "0"; $("raceEmpty").hidden = false; return; }
+  $("raceEmpty").hidden = true;
+  const rows = list.map((m) => {
+    const st = statusOf(m), r = st && st.round && st.round.id === rd.id ? st.round : { secs: 0, sessions: 0, peak: 0 };
+    return { id: m.id, name: m.id === me.id ? "You" : m.name, secs: r.secs, sessions: r.sessions, peak: r.peak, phase: st ? st.phase : "offline", temp: st && st.temp };
+  }).sort((a, b) => b.secs - a.secs || b.peak - a.peak);
+  const max = Math.max(10, ...rows.map((r) => r.secs));
+  race.style.height = rows.length * 76 + "px";
+  for (const el of race.querySelectorAll(".lane")) if (!rows.some((r) => r.id === el.dataset.id)) el.remove();
+  rows.forEach((r, i) => {
+    let el = race.querySelector(`.lane[data-id="${CSS.escape(r.id)}"]`);
+    if (!el) {
+      el = document.createElement("div"); el.className = "lane"; el.dataset.id = r.id; el.style.top = i * 76 + "px";
+      el.innerHTML = `<div class="who"><div class="nm"><span></span><em class="live"></em></div><div class="val"></div></div><div class="bar"><i></i></div><div class="meta"></div>`;
+      race.appendChild(el);
+    }
+    el.style.top = i * 76 + "px";
+    el.classList.toggle("lead", i === 0 && r.secs > 0);
+    el.classList.toggle("dabbing", !!(live && r.phase === "dabbing"));
+    el.querySelector(".nm span").textContent = (i + 1) + ". " + r.name;
+    const lv = el.querySelector(".live");
+    lv.textContent = r.phase === "dabbing" ? "dabbing · " + r.temp + "°F" : r.phase === "heating" ? "heating · " + r.temp + "°F" : PH[r.phase][0].toLowerCase();
+    lv.className = "live" + (r.phase === "dabbing" ? " dab" : "");
+    el.querySelector(".val").textContent = secs(r.secs);
+    el.querySelector(".meta").textContent = r.sessions + (r.sessions === 1 ? " session" : " sessions") + (r.peak ? " · peak " + r.peak + "°F" : "");
+    el.querySelector(".bar i").style.width = Math.max(1, (r.secs / max) * 100) + "%";
+  });
+}
+setInterval(() => { if (channel && room.round && !room.round.endedAt) renderSoon(); }, 1000);
+
+function announceWinner() {
+  const rd = room.round; if (!rd) return;
+  const rows = people().map((m) => { const st = statusOf(m); return { name: m.id === me.id ? "You" : m.name, secs: st && st.round && st.round.id === rd.id ? st.round.secs : 0 }; }).sort((a, b) => b.secs - a.secs);
+  if (rows[0] && rows[0].secs > 0) toast((rows[0].name === "You" ? "You win" : rows[0].name + " wins") + " with " + secs(rows[0].secs) + " dabbing");
+  else toast("Round over");
+}
+
+// ------------------------------------------------------------------ host actions
+document.querySelectorAll("#modes button").forEach((b) => b.onclick = () => { if (isHost()) setRoom({ mode: b.dataset.m }); });
+function pickSync(profile, label) { if (isHost()) setRoom({ sync: { id: Math.random().toString(36).slice(2, 9), profile, label, by: me.id } }); }
+$("shareCustom").onclick = () => {
+  const temp = Math.max(300, Math.min(650, Math.round(Number($("cTemp").value) || 480)));
+  const hold = Math.max(15, Math.min(90, Math.round(Number($("cHold").value) || 30)));
+  pickSync({ mode: $("cMode").value, temp, hold_time: hold }, null);
+};
+$("roulette").onclick = () => {
+  const mode = MODES[Math.floor(Math.random() * MODES.length)];
+  const temp = 470 + Math.round(Math.random() * 18) * 5;   // 470-560°F
+  const hold = 25 + Math.round(Math.random() * 7) * 5;     // 25-60s
+  $("cMode").value = mode; $("cTemp").value = temp; $("cHold").value = hold;
+  pickSync({ mode, temp, hold_time: hold }, "Roulette");
+};
+$("clearSync").onclick = () => { if (isHost() && room.sync) setRoom({ sync: null }); };
+$("fireAll").onclick = () => { if (isHost()) { send("fire", {}); onFire(); } };
+$("roundStart").onclick = () => { if (isHost()) setRoom({ round: { id: Math.random().toString(36).slice(2, 9), startedAt: Date.now(), endedAt: null } }); };
+$("roundEnd").onclick = () => { if (isHost() && room.round && !room.round.endedAt) setRoom({ round: { ...room.round, endedAt: Date.now() } }); };
+
+// ------------------------------------------------------------------ join
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((x) => CODE_ABC[x % CODE_ABC.length]).join("");
+function joinErr(msg) { $("joinErr").textContent = msg || ""; $("joinErr").classList.toggle("hidden", !msg); }
+async function start(roomCode) {
+  joinErr("");
+  const name = $("nameIn").value.trim().slice(0, 24), key = $("keyIn").value.trim();
+  if (!name) return joinErr("Pick a name for the room.");
+  if (!/^skr_[A-Za-z0-9]{20,64}$/.test(key)) return joinErr("That doesn't look like an API key. They start with skr_.");
+  if (!/^[A-Z0-9]{4,8}$/.test(roomCode)) return joinErr("Room codes are 6 letters and numbers.");
+  me.name = name; KEY = key;
+  ls.set("name", name); ls.set("key", $("rememberIn").checked ? key : null);
+  $("makeBtn").disabled = $("joinBtn").disabled = true;
+  try { await readRig(); await joinRoom(roomCode); }
+  catch (e) { joinErr(e.message); KEY = ""; }
+  finally { $("makeBtn").disabled = $("joinBtn").disabled = false; }
+}
+$("makeBtn").onclick = () => start(newCode());
+$("joinBtn").onclick = () => start($("codeIn").value.trim().toUpperCase());
+$("codeIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("joinBtn").click(); });
+$("leaveBtn").onclick = () => leaveRoom();
+$("copyLink").onclick = async () => {
+  const url = location.origin + location.pathname + "?r=" + code;
+  try { await navigator.clipboard.writeText(url); toast("Invite link copied"); } catch { prompt("Copy this link:", url); }
+};
+$("restoreNow").onclick = async () => {
+  if (!KEY) KEY = $("keyIn").value.trim() || ls.get("key") || "";
+  if (!KEY) { toast("Put your API key in first.", true); return; }
+  await restoreMine(false);
+};
+$("restoreForget").onclick = () => { setRestore(null); renderRestore(); };
+window.addEventListener("beforeunload", (e) => { if (channel && pendingRestore()) { e.preventDefault(); e.returnValue = ""; } });
+
+$("nameIn").value = ls.get("name") || "";
+if (ls.get("key")) { $("keyIn").value = ls.get("key"); $("rememberIn").checked = true; }
+me.sync = !!ls.get("sync");
+if (q.get("r")) $("codeIn").value = q.get("r").toUpperCase().slice(0, 8);
+// A profile left changed from last time goes back once the rig's ready.
+if (ls.get("key")) { KEY = ls.get("key"); if (pendingRestore()) restoreOnLoad = true; else KEY = ""; }
+renderRestore();
+setInterval(tick, READ_MS);
+window.__room = { me, members, get room() { return room; }, get hostId() { return hostId; } };
+</script>
+</body>
+</html>

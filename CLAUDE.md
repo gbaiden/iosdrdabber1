@@ -29,9 +29,11 @@ src/
     useDevice.ts        — React hook wrapping bluetoothService, exposes state + all actions
   components/
     DeviceCurvePanel.tsx — custom heat curve editor (max 6 points, per-profile or device-wide)
-    LightDrawer.tsx      — light settings panel (brightness, stealth toggle, mode picker) — lazy loaded
-    StatsDrawer.tsx      — device statistics grid — lazy loaded
+    LightDrawer.tsx      — the inside of the Lights sheet (brightness, stealth toggle, colour swatches)
+    StatsDrawer.tsx      — the inside of the Stats sheet (stat tiles)
     ProfileShare.tsx     — profile export/import modal with curve support — lazy loaded
+    Dialog.tsx           — the one popup every dialog is built from (see "UI building blocks")
+    Sheet.tsx            — the floating panel Settings / Lights / Stats open in
 src-tauri/              — Windows/macOS app (Tauri); src/ble.rs is the btleplug BLE layer
 scripts/
   build.mjs             — build script with auto-incrementing decimal versioning
@@ -205,6 +207,56 @@ Key state fields:
 - localStorage keys prefixed with `switch2_`
 - Use `useCallback` for all handlers to minimize re-renders
 - No external state management — React state + BLE notification callbacks
+
+## UI building blocks (Nov 2026 polish pass)
+
+Use these instead of writing a new popup, panel or button style. The CSS for
+all of it is the `POLISH (Nov 2026)` block at the end of `App.css`.
+
+- **`Dialog`** (`components/Dialog.tsx`): every popup. Props: `title`,
+  `actions` (the buttons), `stackActions`, `onClose`, `keepOnBackdrop`,
+  `className`. `onClose` runs on Escape and on a click outside the box; leave
+  it out for a popup that must be answered with its own buttons (cleaning in
+  progress, an import writing to the rig). `keepOnBackdrop` keeps Escape but
+  ignores outside clicks, for popups where closing is a real answer (support
+  skrunkle, "Is this your rig?", update). Tab is trapped inside and focus goes
+  back to whatever opened it. The old `disclaimer-*` / `clean-*-btn` classes
+  are gone.
+- **`Sheet`** (`components/Sheet.tsx`): Settings, Lights and Stats. It floats
+  over the controller (never pushes it down): a panel under the header icons
+  above 600px wide, a bottom sheet with a backdrop at 600px and under. Closes on
+  Escape, its X, and any click outside. The header icons that open sheets
+  carry `data-sheet-toggle` so that outside-click check leaves them alone.
+  Inside a sheet use `.set-group-label` for a section heading and `.set-row`
+  (`.set-row-slider` for a label + slider) for each setting.
+- **Buttons**: `.btn` plus `.btn-primary` (white), `.btn-secondary` (grey) or
+  `.btn-danger` (red); add `.btn-sm` for the 34px size. Primary goes first.
+- **One toggle, one slider, one text box**: `.toggle-switch` (the checkbox is
+  invisible on top of it, so it still takes focus and the keyboard),
+  `.set-slider`, `.text-input`. All neutral white. The profile colour is the
+  only accent on the controller and purple (`--social`) is Social's.
+- **Messages**: an error from `useDevice` shows as a `.toast` that clears
+  itself after 7s. `.banner` is for something that should stay on the page.
+- **Icons**: SVGs from `components/Icons.tsx`, not emoji. The Halloween
+  decorations are the exception.
+- **Tokens** (`:root` in the POLISH and REDESIGN blocks): text sizes
+  `--fs-xs` 11, `--fs-sm` 12, `--fs-base` 13, `--fs-md` 14, `--fs-lg` 15,
+  `--fs-xl` 16, `--fs-2xl` 18, `--fs-3xl` 22; radii `--r-sm` 6, `--r-md` 10,
+  `--r-lg` 16, `--r-pill`; colours `--text` / `--muted` / `--faint`,
+  `--surface` / `--surface-2` / `--raised`, `--line` / `--line-strong` /
+  `--line-bright`, `--fill-1..3`, `--danger*`, `--ok`, `--warn*`; motion
+  `--dur` and `--ease`. Reach for these before a raw px or colour value.
+- **Text**: sentence case for titles, labels and buttons ("Cleaning assist",
+  "Apply to device"). The support skrunkle popup is lowercase on purpose.
+- **Keyboard focus and pressed states** are global rules at the end of the
+  POLISH block (`:focus-visible` outline, `:active` scale). Don't add
+  `outline: none` to a button.
+- **Support popup**: shows once, after 3 finished sessions
+  (`SUPPORT_AFTER_SESSIONS` in App.tsx, counted in `switch2_sessions_done`),
+  never mid-session.
+- **Header**: the connection chip only renders while connected. Disconnected,
+  the Switch 2 / Switch Go buttons on the connect screen are the only way in;
+  there is no "Select device" popup any more.
 
 ---
 

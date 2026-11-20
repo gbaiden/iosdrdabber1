@@ -1,0 +1,89 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "my rig",
+      "intents": [
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] },
+        {
+          "name": "FireIntent",
+          "samples": [
+            "fire",
+            "to fire",
+            "fire it up",
+            "do a dab",
+            "to do a dab",
+            "take a dab",
+            "rip it",
+            "start the dab",
+            "start heating",
+            "heat it up",
+            "heat up"
+          ]
+        },
+        {
+          "name": "StopHeatIntent",
+          "samples": [
+            "stop the dab",
+            "stop my dab",
+            "stop the rig",
+            "stop dabbing",
+            "stop heating",
+            "turn it off",
+            "turn off the rig",
+            "cancel the dab",
+            "end the dab",
+            "kill it"
+          ]
+        },
+        {
+          "name": "SetProfileIntent",
+          "slots": [
+            { "name": "profile", "type": "AMAZON.NUMBER" }
+          ],
+          "samples": [
+            "profile {profile}",
+            "profile number {profile}",
+            "set profile {profile}",
+            "switch to profile {profile}",
+            "go to profile {profile}",
+            "use profile {profile}",
+            "change to profile {profile}"
+          ]
+        },
+        {
+          "name": "AddTimeIntent",
+          "samples": [
+            "add time",
+            "add ten seconds",
+            "add ten more seconds",
+            "ten more seconds",
+            "more time",
+            "give me more time",
+            "extend the session"
+          ]
+        },
+        {
+          "name": "BatteryIntent",
+          "samples": [
+            "battery",
+            "the battery",
+            "battery level",
+            "whats the battery",
+            "what is the battery",
+            "hows my battery",
+            "how is the battery",
+            "whats my battery at",
+            "whats my rigs battery at",
+            "how much battery is left",
+            "check the battery"
+          ]
+        }
+      ],
+      "types": []
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { HEAT_MODES } from "../services/bluetooth";
 import { encodeProfiles, decodeProfiles, validateCurve } from "../services/profileCodec";
 import type { DecodedProfile, CurvePoint } from "../services/profileCodec";
 import { selectAllProps } from "../inputHelpers";
+import Dialog from "./Dialog";
 
 interface Props {
   isOpen: boolean;
@@ -148,8 +149,12 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
   const selectedCount = selectedProfiles.length;
 
   return (
-    <div className="disclaimer-overlay" onClick={onClose}>
-      <div className="disclaimer-box profile-share-box" onClick={e => e.stopPropagation()}>
+    <Dialog
+      title="Share profiles"
+      className="profile-share-box"
+      onClose={importing ? undefined : onClose}
+      actions={<button className="btn btn-secondary" onClick={onClose} disabled={importing}>Close</button>}
+    >
         <div className="profile-share-tabs">
           <button className={`profile-share-tab${tab === "export" ? " active" : ""}`}
             onClick={() => setTab("export")}>Export</button>
@@ -183,15 +188,15 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
                 );
               })}
             </div>
-            <button className="disclaimer-btn profile-share-gen" onClick={generateCode}>
-              Generate Code
+            <button className="btn btn-primary profile-share-gen" onClick={generateCode}>
+              Generate code
             </button>
             {code && (
               <div className="profile-share-code-row">
                 <input type="text" className="profile-share-code-input" readOnly value={code}
                   onClick={e => (e.target as HTMLInputElement).select()} />
-                <button className="profile-share-copy-btn" onClick={copyCode}>
-                  {copied ? "Copied!" : "Copy"}
+                <button className="btn btn-secondary btn-sm" onClick={copyCode}>
+                  {copied ? "Copied" : "Copy"}
                 </button>
               </div>
             )}
@@ -203,8 +208,8 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
               <input type="text" className="profile-share-code-input" value={importCode}
                 {...selectAllProps}
                 onChange={e => setImportCode(e.target.value)}
-                placeholder="Paste code here..." />
-              <button className="disclaimer-btn" onClick={previewImport}>Preview</button>
+                placeholder="Paste code here" />
+              <button className="btn btn-secondary btn-sm" onClick={previewImport}>Preview</button>
             </div>
             {importError && <div className="profile-share-error">{importError}</div>}
             {importResult && (
@@ -241,12 +246,12 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
                   );
                 })}
                 {!importing && !importDone && (
-                  <button className="disclaimer-btn profile-share-import-btn"
+                  <button className="btn btn-primary profile-share-import-btn"
                     onClick={doImport}>Import</button>
                 )}
                 {importing && (
                   <div className="profile-share-importing">
-                    <div className="profiles-loading-title">Importing Profiles</div>
+                    <div className="profiles-loading-title">Importing profiles</div>
                     <div className="profiles-loading-bar-track">
                       <div className="profiles-loading-bar-fill"
                         style={{ width: selectedCount > 0 ? `${(importStep / selectedCount) * 100}%` : '0%' }} />
@@ -262,8 +267,6 @@ export default function ProfileShare({ isOpen, onClose, profileTemps, profileMod
             )}
           </div>
         )}
-        <button className="disclaimer-btn profile-share-close-btn" onClick={onClose}>Cancel</button>
-      </div>
-    </div>
+    </Dialog>
   );
 }

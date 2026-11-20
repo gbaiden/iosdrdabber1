@@ -1,0 +1,27 @@
+{
+  "version": "1.4.0",
+  "notes": "• Local remote control: turn on Local in Social > Profile > Advanced and the app serves your rig's state and takes commands on your own computer, with no key and nothing through the cloud, for overlays, scripts, Stream Deck and Home Assistant on the same machine or network\n• Remote control now has two switches, Local and Cloud, both off until you turn them on\n• Stream Deck reads about seven times a second when it's on Local\n• The window remembers its size and position between launches\n• OBS overlays update the moment something changes instead of polling, so they're far lighter on the connection",
+  "pub_date": "2026-10-24T21:18:44.953Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRZXQ5MTNkb3UzMnR3VDNGVGJhREdxUWNvOEZ5K0cwTkRtZzBFTGU3SXlyODdBalFKV29Ub0ZxWC9sV0tmVDI0eGQzRkI4Z2YrbVg4YXY4eVU5QnpBRG9iMGFPeUl1c2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyODc2NTY4CWZpbGU6U2tydW5rIFN3aXRjaCBDb250cm9sbGVyXzEuNC4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjQuMApNK2xEOHB1SXNtTGZMVFdrN2ZWYWRrQUc5ZUpMRzFHK0V2K1RuUWMzYkxRb0J6MERRVXZBdms2V245aE04bThkNUtLMUlja3dsS3A1cXBlbE5LQ3hCZz09Cg==",
+      "url": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-windows-setup.exe"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRZXQ5MTNkb3UzMnZGdzQ1T3huWXZCUmI5eVZlcjd2Q3VFVFlTWHpSeXBaRVl6QlNEV0hSNUhVeE51VWpoVzFNeGNOSVJ5T0p1Y3VReW5PK1Qxb1FVQzM3L0tEV2tmZVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyODc2NDMxCWZpbGU6U2tydW5rIFN3aXRjaCBDb250cm9sbGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMAo0R2l5bHNFL0dnbVBPTmNhNzlGWXFJci9VVHM5dkdqRmh5czI1bGFIb0dQTG1VOGMwdlgyMGZZVlp6Q0YxWEhTdVFMM0l5SGxLbmN3RUpGVjlGRGxEdz09Cg==",
+      "url": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-macos.app.tar.gz"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRZXQ5MTNkb3UzMnZGdzQ1T3huWXZCUmI5eVZlcjd2Q3VFVFlTWHpSeXBaRVl6QlNEV0hSNUhVeE51VWpoVzFNeGNOSVJ5T0p1Y3VReW5PK1Qxb1FVQzM3L0tEV2tmZVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyODc2NDMxCWZpbGU6U2tydW5rIFN3aXRjaCBDb250cm9sbGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMAo0R2l5bHNFL0dnbVBPTmNhNzlGWXFJci9VVHM5dkdqRmh5czI1bGFIb0dQTG1VOGMwdlgyMGZZVlp6Q0YxWEhTdVFMM0l5SGxLbmN3RUpGVjlGRGxEdz09Cg==",
+      "url": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-macos.app.tar.gz"
+    }
+  },
+  "linux": {
+    "url": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-linux.flatpak"
+  },
+  "downloads": {
+    "windows": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-windows-setup.exe",
+    "macos": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-macos.dmg",
+    "linux": "https://update.skrunk.org/desktop/skrunkcontroller-v1.4.0-linux.flatpak"
+  }
+}

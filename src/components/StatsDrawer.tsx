@@ -6,49 +6,27 @@ interface Props {
 }
 
 export default function StatsDrawer({ stats }: Props) {
+  // The inside of the Stats sheet (App.tsx wraps it in a Sheet).
+  if (!stats) {
+    return <p className="sheet-hint">No stats yet. Complete a heating session to see them.</p>;
+  }
+  const tiles: [string, string][] = [
+    [`${stats.favoriteTempF}°F`, "Favorite temp"],
+    [stats.totalHeatingCycles.toLocaleString(), "Total cycles"],
+    [String(stats.mostCyclesInADay), "Most in a day"],
+    [String(stats.totalChargeCycles), "Charge cycles"],
+    [String(HEAT_MODE_NAMES[stats.favoriteHeatingProfile] ?? stats.favoriteHeatingProfile), "Favorite profile"],
+    [`${stats.favoriteHoldTime}s`, "Favorite hold"],
+    [`${Math.floor(stats.totalTimeSeconds / 3600)}h ${Math.floor((stats.totalTimeSeconds % 3600) / 60)}m ${stats.totalTimeSeconds % 60}s`, "Total time"],
+  ];
   return (
-    <div className="stats-drawer">
-      <div className="drawer-row">
-        <span className="stats-drawer-title">Device Statistics</span>
-      </div>
-      {stats ? (
-        <div className="drawer-row">
-          <div className="stats-grid">
-            <div className="stat-item">
-              <span className="stat-value">{stats.favoriteTempF}°F</span>
-              <span className="stat-label">Favorite Temp</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-value">{stats.totalHeatingCycles.toLocaleString()}</span>
-              <span className="stat-label">Total Cycles</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-value">{stats.mostCyclesInADay}</span>
-              <span className="stat-label">Most in a Day</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-value">{stats.totalChargeCycles}</span>
-              <span className="stat-label">Charge Cycles</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-value">{HEAT_MODE_NAMES[stats.favoriteHeatingProfile] ?? stats.favoriteHeatingProfile}</span>
-              <span className="stat-label">Favorite Profile</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-value">{stats.favoriteHoldTime}s</span>
-              <span className="stat-label">Favorite Hold</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-value">{Math.floor(stats.totalTimeSeconds / 3600)}h {Math.floor((stats.totalTimeSeconds % 3600) / 60)}m {stats.totalTimeSeconds % 60}s</span>
-              <span className="stat-label">Total Time</span>
-            </div>
-          </div>
+    <div className="stats-grid">
+      {tiles.map(([value, label]) => (
+        <div className="stat-item" key={label}>
+          <span className="stat-value">{value}</span>
+          <span className="stat-label">{label}</span>
         </div>
-      ) : (
-        <div className="drawer-row">
-          <span className="stats-drawer-empty">No stats yet — complete a heating session to see data</span>
-        </div>
-      )}
+      ))}
     </div>
   );
 }

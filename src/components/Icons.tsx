@@ -29,3 +29,24 @@ export const IconBluetooth = () => (
 export const IconPower = () => (
   <svg {...base} width={16} height={16}><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0" /></svg>
 );
+export const IconClose = () => (
+  <svg {...base}><path d="M18 6 6 18M6 6l12 12" /></svg>
+);
+export const IconCheck = () => (
+  <svg {...base} width={16} height={16}><path d="M20 6 9 17l-5-5" /></svg>
+);
+export const IconInfo = () => (
+  <svg {...base} width={16} height={16}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+);
+export const IconLock = () => (
+  <svg {...base} width={16} height={16}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+);
+export const IconUnlock = () => (
+  <svg {...base} width={16} height={16}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 7.5-2" /></svg>
+);
+export const IconBroom = () => (
+  <svg {...base} width={16} height={16}><path d="M19 3 11 11M8.5 10.5l5 5M13.5 15.5 9 21H3v-2l3-1-1-3 3.5-4.5" /></svg>
+);
+export const IconBatteryLow = () => (
+  <svg {...base} width={20} height={20}><rect x="2" y="7" width="17" height="10" rx="2" /><path d="M22 11v2M6 10.5v3" /></svg>
+);

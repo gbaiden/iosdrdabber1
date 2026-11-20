@@ -127,6 +127,15 @@ export async function publishState(enabled: boolean, state: unknown): Promise<vo
   if (error) throw error;
 }
 
+/** This account's Realtime broadcast channel token (part38). Readers get the
+ *  same token from remote_channel(key); the app broadcasts state on it. */
+export async function myChannel(): Promise<string> {
+  const sb = await getSupabase();
+  const { data, error } = await sb.rpc("my_channel");
+  if (error) throw error;
+  return String(data ?? "");
+}
+
 type Handler = (cmd: RemoteCommand) => Promise<{ ok: true; result: unknown } | { ok: false; error: string }>;
 
 /**
@@ -194,4 +203,35 @@ export async function listen(userId: string, run: Handler): Promise<() => void> 
   };
 }
 
-export { readRemoteEnabled, writeRemoteEnabled, REMOTE_EVENT } from "./enabled";
+/** The daily cloud call cap (part34). Shown next to usage in the Advanced tab. */
+export const DAILY_CALL_LIMIT = 500;
+
+/**
+ * Today's metered cloud call count for this account (part34 `remote_usage`):
+ * commands and GET /v1/state. Reads through `remote_read_state` aren't metered.
+ * Returns 0 if the table isn't there yet or nothing has been counted today.
+ */
+export async function remoteUsageToday(): Promise<number> {
+  const sb = await getSupabase();
+  const { data: u } = await sb.auth.getUser();
+  if (!u.user) return 0;
+  const today = new Date().toISOString().slice(0, 10); // UTC date, matches remote_usage.day
+  const { data, error } = await sb
+    .from("remote_usage")
+    .select("calls")
+    .eq("user_id", u.user.id)
+    .eq("day", today)
+    .maybeSingle();
+  if (error) {
+    if (error.code === "PGRST205" || error.code === "42P01") return 0;
+    throw error;
+  }
+  return (data?.calls as number | undefined) ?? 0;
+}
+
+export {
+  readRemoteEnabled, writeRemoteEnabled,
+  readCloudEnabled, writeCloudEnabled,
+  readLocalEnabled, writeLocalEnabled,
+  REMOTE_EVENT,
+} from "./enabled";

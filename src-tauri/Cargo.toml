@@ -20,7 +20,7 @@ serde_json = "1"
 btleplug = "0.13.4"
 tokio = { version = "1", features = ["sync", "time", "macros", "rt-multi-thread"] }
 futures = "0.3"
-uuid = "1"
+uuid = { version = "1" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2.13.1"
@@ -28,6 +28,9 @@ tauri-plugin-process = "2.4"
 tauri-plugin-opener = "2.7"
 # Remembers window size, position and maximized state between launches.
 tauri-plugin-window-state = "2"
+# Local control server (127.0.0.1): lets same-machine overlays/scripts read
+# state and send commands with no cloud request. See src/local_server.rs.
+tiny_http = "0.12"
 
 [profile.release]
 codegen-units = 1

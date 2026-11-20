@@ -55,6 +55,20 @@ button.act.on{border-color:var(--accent);color:var(--accent)}
 select{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;background:var(--text);color:var(--bg);display:none;max-width:90vw;z-index:9}
 #toast.err{background:var(--danger);color:#fff}
+tr.open>td{background:var(--soft)}
+tr.detail>td{background:var(--bg);padding:12px}
+.udetail{display:flex;flex-direction:column;gap:12px}
+.udetail .uhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
+.udetail .uhead .name{font-size:18px;font-weight:600}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.uname{cursor:pointer}
+.uname:hover .nm{text-decoration:underline}
+a{color:var(--accent)}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--text)}
+th .arrow{color:var(--accent)}
+.codebox{border:2px solid var(--accent);border-radius:10px;padding:12px 14px;margin-bottom:12px;background:var(--card)}
+.codebox .code{font:600 22px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;margin:6px 0 8px;user-select:all;word-break:break-all}
 </style>
 </head>
 <body>
@@ -68,7 +82,9 @@ select{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--lin
 <script>
 'use strict';
 const token = new URLSearchParams(location.hash.slice(1)).get('t');
-let D = null, ERR = {}, tab = 'names', query = '';
+let D = null, ERR = {}, tab = 'users', query = '';
+// The last code issued, shown until dismissed. Kept in memory only.
+let issued = null;
 const snapCache = {};
 const $ = (id) => document.getElementById(id);
 
@@ -120,15 +136,82 @@ const dur = (s) => {
 const nameOf = (p) => p ? (p.display_name || 'Anonymous #' + p.anon_number) : '(no profile)';
 const rigType = (t) => t === 'switch2' ? 'Switch 2' : t === 'switchgo' ? 'Switch Go' : t;
 const odd = (s) => /[^\x20-\x7e]/.test(s);
+// "9.9.9.9/32" -> "9.9.9.9"; ranges stay as they are
+const showIp = (ip) => String(ip).replace(/\/(32|128)$/, '');
+const v4 = (ip) => { const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip); return m ? ((+m[1] << 24) | (+m[2] << 16) | (+m[3] << 8) | +m[4]) >>> 0 : null; };
+// Whether a seen address falls inside a blocked entry (IPv4 ranges, exact match otherwise)
+function ipIn(ip, block) {
+  const [net, bits] = String(block).split('/');
+  if (showIp(block) === ip) return true;
+  const a = v4(ip), n = v4(net);
+  if (a === null || n === null || bits === undefined) return false;
+  const mask = Number(bits) === 0 ? 0 : (~0 << (32 - Number(bits))) >>> 0;
+  return ((a & mask) >>> 0) === ((n & mask) >>> 0);
+}
+const ipBlocked = (X, ip) => X.bannedIps.some((b) => ipIn(ip, b));
 
-function table(headers, rows, numCols) {
+// ---------- sorting ----------
+// Click a column header to sort by it, click again to flip. Kept per table
+// (by key) across reloads of the data. Empty values always go last.
+const sorts = {};
+const ts = (v) => v ? Date.parse(v) : null;
+
+function sortRows(key, items, fns) {
+  const st = sorts[key];
+  if (!st || !fns[st.col]) return items;
+  const f = fns[st.col];
+  return items.map((x, i) => [f(x), i, x]).sort((A, B) => {
+    const a = A[0], b = B[0];
+    const an = a == null || Number.isNaN(a), bn = b == null || Number.isNaN(b);
+    if (an || bn) return an && bn ? A[1] - B[1] : an ? 1 : -1;
+    const r = typeof a === 'number' && typeof b === 'number' ? a - b
+      : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+    return r ? r * st.dir : A[1] - B[1];
+  }).map((t) => t[2]);
+}
+
+function sortHead(key, headers, nums) {
+  const st = sorts[key];
+  return h('thead', null, h('tr', null, headers.map((x, j) => {
+    const num = nums.includes(j) ? 'num' : '';
+    if (!x) return h('th', { class: num || null }, x);
+    const on = st && st.col === j;
+    return h('th', { class: (num + ' sortable').trim(), title: 'Sort',
+      onclick: () => { sorts[key] = { col: j, dir: on ? -st.dir : 1 }; renderMain(); } },
+      x, h('span', { class: 'arrow' }, on ? (st.dir > 0 ? ' ▲' : ' ▼') : ''));
+  })));
+}
+
+// What a cell sorts by: data-s if it has one (times, amounts), else its text.
+function cellVal(c) {
+  let t = c;
+  if (c instanceof Node) {
+    if (c.dataset && c.dataset.s !== undefined) {
+      if (c.dataset.s === '') return null;
+      const n = Number(c.dataset.s);
+      return Number.isFinite(n) ? n : c.dataset.s;
+    }
+    t = c.textContent;
+  }
+  if (typeof t === 'number') return t;
+  t = String(t == null ? '' : t).trim();
+  if (t === '' || t === '—') return null;
+  if (/^[+-]?\d+(\.\d+)?$/.test(t)) return Number(t);
+  return t.toLowerCase();
+}
+const agoCell = (v) => h('span', { 'data-s': v ? String(Date.parse(v)) : '' }, ago(v));
+const durCell = (v) => h('span', { 'data-s': v == null ? '' : String(v) }, dur(v));
+
+function table(headers, rows, numCols, key) {
   numCols = numCols || [];
+  if (key) rows = sortRows(key, rows, headers.map((x, i) => x ? (r) => cellVal(r[i]) : null));
   return h('div', { class: 'scroll' }, h('table', null,
-    h('thead', null, h('tr', null, headers.map((x, i) => h('th', { class: numCols.includes(i) ? 'num' : null }, x)))),
+    key ? sortHead(key, headers, numCols)
+      : h('thead', null, h('tr', null, headers.map((x, i) => h('th', { class: numCols.includes(i) ? 'num' : null }, x)))),
     h('tbody', null, rows.map((r) => h('tr', null, r.map((c, i) => h('td', { class: numCols.includes(i) ? 'num' : null }, c)))))));
 }
 
-const search = h('input', { type: 'text', class: 'search', placeholder: 'Search name, #number, nickname or id' });
+const search = h('input', { type: 'text', class: 'search', placeholder: 'Search name, #number, rig nickname or id' });
 search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderMain(); search.focus(); });
 
 async function load() {
@@ -154,7 +237,12 @@ function index() {
   for (const d of (D.devices || []).filter((x) => !x.merged_into)) { if (!rigsBy.has(d.user_id)) rigsBy.set(d.user_id, []); rigsBy.get(d.user_id).push(d); }
   const friendsBy = new Map();
   for (const f of D.friendships || []) if (f.status === 'accepted') friendsBy.set(f.user_id, (friendsBy.get(f.user_id) || 0) + 1);
-  return { P, A, S, rigsBy, friendsBy };
+  // part42: IPs each account was seen on (newest first), and the block lists
+  const ipsBy = new Map();
+  for (const r of D.seenIps || []) { if (!ipsBy.has(r.user_id)) ipsBy.set(r.user_id, []); ipsBy.get(r.user_id).push(r); }
+  const bannedAcct = new Map((D.blockedAccounts || []).map((b) => [b.user_id, b]));
+  const bannedIps = (D.blockedIps || []).map((b) => b.ip);
+  return { P, A, S, rigsBy, friendsBy, ipsBy, bannedAcct, bannedIps };
 }
 
 function render() {
@@ -171,11 +259,9 @@ function render() {
   ].map(([v, l]) => h('div', { class: 'stat' }, h('b', null, v), h('span', null, l))));
 
   $('tabs').replaceChildren(...[
-    ['names', 'Name requests', pending],
-    ['users', 'Users', 0],
-    ['rigs', 'Rigs', 0],
+    ['users', 'Users', pending + (D.purchases || []).filter((x) => x.status === 'unmatched').length],
     ['blocked', 'Blocked names', 0],
-    ['access', 'API access', (D.purchases || []).filter((x) => x.status === 'unmatched').length],
+    ['blocking', 'Blocking', 0],
   ].map(([id, label, badge]) => h('button', { class: tab === id ? 'on' : null, onclick: () => { tab = id; render(); } },
     label, badge ? h('span', { class: 'badge' }, badge) : null)));
   renderMain();
@@ -183,20 +269,18 @@ function render() {
 
 function renderMain() {
   const X = index();
-  const errs = Object.entries(ERR).filter(([k]) => !ACCESS_KEYS.includes(k))
+  const errs = Object.entries(ERR).filter(([k]) => !ACCESS_KEYS.includes(k) && !BLOCK_KEYS.includes(k))
     .map(([k, m]) => h('div', { class: 'errbox' }, "Couldn't load " + k + ': ' + m));
-  const view = tab === 'names' ? viewNames(X) : tab === 'users' ? viewUsers(X) : tab === 'rigs' ? viewRigs(X)
-    : tab === 'access' ? viewAccess(X) : viewBlocked();
-  $('main').replaceChildren(...errs, ...view);
+  const view = tab === 'blocked' ? viewBlocked() : tab === 'blocking' ? viewBlocking(X) : viewUsers(X);
+  $('main').replaceChildren(...errs, ...view.filter((x) => x != null && x !== false));
 }
 
 // ---------- name requests ----------
-function viewNames(X) {
-  const all = D.names || [];
-  const pend = all.filter((n) => n.status === 'pending').sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  const done = all.filter((n) => n.status !== 'pending').slice(0, 30);
-  const out = [];
-  if (!pend.length) out.push(h('p', { class: 'muted' }, 'Nothing waiting.'));
+// New requests sit above the users list. Decided ones show on each user.
+function pendingNames(X) {
+  const pend = (D.names || []).filter((n) => n.status === 'pending').sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  if (!pend.length) return null;
+  const out = [h('h2', { style: 'margin-top:0' }, 'Name requests (' + pend.length + ')')];
   for (const n of pend) {
     const p = X.P.get(n.user_id);
     const reason = h('input', { type: 'text', placeholder: 'Reason, if rejecting', maxlength: '200', style: 'flex:1;min-width:180px' });
@@ -215,44 +299,164 @@ function viewNames(X) {
     out.push(h('div', { class: 'card' },
       h('div', { style: 'min-width:220px' },
         h('div', { class: 'name' }, n.requested_name),
-        h('div', { class: 'muted small' }, 'from ', nameOf(p), ' · ', ago(n.created_at),
+        h('div', { class: 'muted small' }, 'from ',
+          h('a', { href: '#', onclick: (e) => { e.preventDefault(); openUser = n.user_id; panel = null; renderMain(); } }, nameOf(p)),
+          ' · ', ago(n.created_at),
           odd(n.requested_name) ? h('span', { class: 'chip warn', style: 'margin-left:6px', title: JSON.stringify(n.requested_name) }, 'non-ASCII') : null)),
       reason, ok, no));
   }
-  if (done.length) {
-    out.push(h('h2', null, 'Recently decided'));
-    out.push(table(['Name', 'User', 'Result', 'Reason', 'When'],
-      done.map((n) => [n.requested_name, nameOf(X.P.get(n.user_id)), n.status, n.reject_reason || '', ago(n.reviewed_at || n.created_at)])));
-  }
-  return out;
+  return h('div', { style: 'margin-bottom:14px' }, out);
+}
+
+// Everything this user has asked to be called, newest first.
+function nameHistory(p) {
+  const mine = (D.names || []).filter((n) => n.user_id === p.id)
+    .sort((a, b) => new Date(b.reviewed_at || b.created_at) - new Date(a.reviewed_at || a.created_at));
+  if (!mine.length) return null;
+  const RES = { approved: 'approved', rejected: 'rejected', pending: 'waiting' };
+  return h('div', { class: 'line small', style: 'flex-direction:column;align-items:flex-start;gap:4px' },
+    h('span', { class: 'muted' }, 'Name requests:'),
+    mine.slice(0, 10).map((n) => h('div', null,
+      h('b', null, n.requested_name), ' ',
+      h('span', { class: 'chip' + (n.status === 'rejected' ? ' off' : n.status === 'pending' ? ' warn' : '') }, RES[n.status] || n.status),
+      h('span', { class: 'muted' }, ' ' + ago(n.reviewed_at || n.created_at) + (n.reject_reason ? ' · ' + n.reject_reason : '')))));
 }
 
 // ---------- users ----------
 const FLAGS = [['show_on_global', 'global board'], ['publish_profiles', 'profiles'], ['show_device_names', 'rig names'],
   ['show_profile_names', 'profile names'], ['sync_app_settings', 'settings sync']];
 
+// One place per user: click a user to open their account, API access, rigs
+// and purchases. Rig history and the Manage tools open inside it.
+let openUser = null;
+let showAllPurchases = false;
+
 function viewUsers(X) {
   let list = [...(D.profiles || [])].sort((a, b) => a.anon_number - b.anon_number);
-  if (query) list = list.filter((p) => nameOf(p).toLowerCase().includes(query) || String(p.anon_number).includes(query.replace('#', '')) || p.id.startsWith(query));
-  const rows = list.map((p) => {
+  if (query) {
+    const q = query.replace('#', '');
+    list = list.filter((p) => nameOf(p).toLowerCase().includes(query) || String(p.anon_number) === q || p.id.startsWith(query) ||
+      (X.rigsBy.get(p.id) || []).some((d) => (d.nickname || '').toLowerCase().includes(query) || d.id.startsWith(query)));
+  }
+  const accessOk = !ACCESS_KEYS.some((k) => ERR[k]);
+  const accessBy = new Map((D.access || []).map((a) => [a.user_id, a]));
+  const head = ['User', 'Joined', 'Last sign in', 'Last rig sync', 'Rigs', 'Friends', 'API', ''];
+  const nums = [4, 5];
+  const lastSyncOf = (p) => (X.rigsBy.get(p.id) || []).map((r) => X.S.get(r.id) && X.S.get(r.id).updated_at).filter(Boolean).sort().pop() || null;
+  list = sortRows('users', list, [
+    (p) => nameOf(p).toLowerCase(), (p) => ts(p.created_at),
+    (p) => X.A.get(p.id) ? ts(X.A.get(p.id).last_sign_in_at) : null, (p) => ts(lastSyncOf(p)),
+    (p) => (X.rigsBy.get(p.id) || []).length, (p) => X.friendsBy.get(p.id) || 0,
+    (p) => accessOk ? (accessBy.get(p.id) ? 1 : 0) : null,
+  ]);
+  const tbody = h('tbody');
+  for (const p of list) {
     const a = X.A.get(p.id), rigs = X.rigsBy.get(p.id) || [];
     const lastSync = rigs.map((r) => X.S.get(r.id) && X.S.get(r.id).updated_at).filter(Boolean).sort().pop();
-    const chips = FLAGS.filter(([k]) => k in p).map(([k, l]) => h('span', { class: 'chip' + (p[k] ? '' : ' off'), title: k }, l));
-    return [
-      h('div', null, h('div', null, nameOf(p)), h('div', { class: 'muted small', title: p.id }, p.id.slice(0, 8))),
+    const isOpen = openUser === p.id;
+    const toggle = () => { openUser = isOpen ? null : p.id; panel = null; renderMain(); };
+    const acc = accessBy.get(p.id);
+    const cells = [
+      h('div', { class: 'uname', onclick: toggle },
+        h('div', { class: 'nm' }, nameOf(p), X.bannedAcct.has(p.id) ? h('span', { class: 'chip warn', style: 'margin-left:6px' }, 'blocked') : null),
+        h('div', { class: 'muted small', title: p.id }, '#' + p.anon_number + ' · ' + p.id.slice(0, 8))),
       ago(p.created_at), a ? ago(a.last_sign_in_at) : '—', lastSync ? ago(lastSync) : '—',
-      rigs.length, X.friendsBy.get(p.id) || 0, h('div', null, chips),
-      h('div', { style: 'white-space:nowrap' },
-        p.display_name ? h('button', { class: 'act', onclick: () => revokeName(p) }, 'Revoke name') : null,
-        h('button', { class: 'act danger', onclick: () => deleteUser(p) }, 'Delete')),
+      rigs.length, X.friendsBy.get(p.id) || 0,
+      !accessOk ? '' : acc ? h('span', { class: 'chip', title: HOW[acc.source] || acc.source }, 'API') : h('span', { class: 'muted small' }, '—'),
+      h('button', { class: 'act' + (isOpen ? ' on' : ''), onclick: toggle }, isOpen ? 'Close' : 'Open'),
     ];
-  });
+    tbody.append(h('tr', { class: isOpen ? 'open' : null }, cells.map((c, j) => h('td', { class: nums.includes(j) ? 'num' : null }, c))));
+    if (isOpen) tbody.append(h('tr', { class: 'detail' }, h('td', { colspan: String(head.length) }, userDetail(p, X))));
+  }
+
   const orphans = (D.authUsers || []).filter((a) => !X.P.has(a.id)).length;
+  const fc = h('input', { type: 'text', placeholder: 'Friend code', maxlength: '16', style: 'width:140px' });
+  const findFc = async () => {
+    const v = fc.value.trim(); if (!v) return;
+    try {
+      const r = await api('/api/users/find-by-friend-code', { code: v });
+      search.value = r.id; query = r.id.toLowerCase(); openUser = r.id; panel = null; renderMain();
+    } catch (e) { toast(e.message, true); }
+  };
+  fc.addEventListener('keydown', (e) => { if (e.key === 'Enter') findFc(); });
   return [
-    search,
-    table(['User', 'Joined', 'Last sign in', 'Last rig sync', 'Rigs', 'Friends', 'Switches', ''], rows, [4, 5]),
+    issued ? codeBox() : null,
+    accessOk ? allPurchases(X) : null,
+    pendingNames(X),
+    accessOk ? waitingPurchases(X) : null,
+    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px' },
+      search, h('span', { class: 'muted small' }, 'or'), fc, h('button', { class: 'act', onclick: findFc }, 'Find by friend code')),
+    list.length ? h('div', { class: 'scroll' }, h('table', null,
+      sortHead('users', head, nums), tbody))
+      : h('p', { class: 'muted' }, 'Nobody matches.'),
     orphans ? h('p', { class: 'muted small' }, orphans + ' auth account(s) with no profile row (signed up but never finished joining).') : null,
   ];
+}
+
+function userDetail(p, X) {
+  const a = X.A.get(p.id);
+  const chips = FLAGS.filter(([k]) => k in p).map(([k, l]) => h('span', { class: 'chip' + (p[k] ? '' : ' off'), title: k }, l));
+  const head = h('div', { class: 'uhead' },
+    h('span', { class: 'name' }, nameOf(p)),
+    h('span', { class: 'muted small' }, '#' + p.anon_number, ' · joined ', ago(p.created_at),
+      ' · last sign in ', a ? ago(a.last_sign_in_at) : '—', ' · ', String(X.friendsBy.get(p.id) || 0), ' friend(s)'),
+    h('span', { class: 'muted small', title: 'Account id' }, p.id));
+  const account = section('Account', null,
+    h('div', { class: 'line' },
+      h('button', { class: 'act', onclick: () => setName(p) }, p.display_name ? 'Change name' : 'Set name'),
+      p.display_name ? h('button', { class: 'act', onclick: () => revokeName(p) }, 'Revoke name') : null,
+      h('button', { class: 'act', onclick: () => rekeyUser(p) }, 'New recovery code'),
+      h('button', { class: 'act danger', onclick: () => deleteUser(p) }, 'Delete account')),
+    chips.length ? h('div', { class: 'line' }, h('span', { class: 'muted small' }, 'Switches:'), chips) : null,
+    nameHistory(p));
+  const accessOk = !ACCESS_KEYS.some((k) => ERR[k]);
+  const access = accessOk ? accessSection(p, X)
+    : section('API access', null, h('span', { class: 'muted small' }, 'Needs part35-api-access.sql. Run it in the Supabase SQL Editor, then Reload.'));
+  const rigs = X.rigsBy.get(p.id) || [];
+  return h('div', { class: 'udetail' }, head,
+    h('div', { class: 'ugrid' }, account, access, blockSection(p, X)),
+    section('Rigs (' + rigs.length + ')', null, rigs.length ? rigsTable(rigs, X) : h('span', { class: 'muted' }, 'No rigs on this account.')));
+}
+
+// ---------- lost recovery code ----------
+async function rekeyUser(p) {
+  const want = String(p.anon_number);
+  const typed = prompt('Give ' + nameOf(p) + ' a NEW recovery code?\n\n' +
+    'Their old code stops working right away. Their profile, rigs, stats, friends and history all stay.\n\n' +
+    'Only do this if you are sure it is really them: anyone who knows a friend code could ask for that account.\n\n' +
+    'Type ' + want + ' to confirm.');
+  if (typed === null) return;
+  if (typed.trim().replace('#', '') !== want) { toast('Did not match, nothing changed', true); return; }
+  try {
+    const r = await api('/api/users/rekey', { id: p.id });
+    issued = { who: nameOf(p), code: r.code };
+    renderMain();
+    window.scrollTo(0, 0);
+  } catch (e) { toast(e.message, true); }
+}
+
+function codeBox() {
+  const copy = h('button', { class: 'act primary' }, 'Copy');
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(issued.code); toast('Copied'); }
+    catch (e) { toast('Copy failed, select the code and copy it by hand', true); }
+  });
+  return h('div', { class: 'codebox' },
+    h('div', { class: 'sect-t' }, 'New recovery code for ' + issued.who),
+    h('div', { class: 'code' }, issued.code),
+    h('div', { class: 'muted small', style: 'margin-bottom:8px' },
+      'This is the only time it is shown. Send it to them privately (it IS their account), then close this. ' +
+      'In the app they open Social, tap "I already have a recovery code" and paste it. A phone still signed in keeps working but shows the old code until they sign out and back in with this one.'),
+    copy, h('button', { class: 'act', onclick: () => { issued = null; renderMain(); } }, 'Done, hide it'));
+}
+
+async function setName(p) {
+  const v = prompt('New name for ' + nameOf(p) + ' (3 to 20 characters: letters, numbers, spaces and . _ -).\n\nIt shows up right away, no request needed.', p.display_name || '');
+  if (v === null) return;
+  const name = v.trim();
+  if (!name || name === p.display_name) return;
+  try { await api('/api/profiles/set-name', { id: p.id, name }); toast('Name set to ' + name); await load(); }
+  catch (e) { toast(e.message, true); }
 }
 
 async function revokeName(p) {
@@ -273,23 +477,27 @@ async function deleteUser(p) {
 let panel = null;
 let editingDay = null;
 
-function viewRigs(X) {
+function rigsTable(rigs, X) {
   const all = D.devices || [];
   const records = new Map();
   for (const d of all) if (d.merged_into) { if (!records.has(d.merged_into)) records.set(d.merged_into, []); records.get(d.merged_into).push(d); }
-  let list = all.filter((d) => !d.merged_into).map((d) => ({ d, s: X.S.get(d.id), p: X.P.get(d.user_id) }));
-  if (query) list = list.filter(({ d, p }) => nameOf(p).toLowerCase().includes(query) || (d.nickname || '').toLowerCase().includes(query) || d.id.startsWith(query));
-  list.sort((a, b) => ((b.s && b.s.total_cycles) || 0) - ((a.s && a.s.total_cycles) || 0));
+  let list = rigs.map((d) => ({ d, s: X.S.get(d.id), p: X.P.get(d.user_id) }))
+    .sort((a, b) => ((b.s && b.s.total_cycles) || 0) - ((a.s && a.s.total_cycles) || 0));
+  list = sortRows('rigs', list, [
+    (r) => rigType(r.d.device_type), (r) => (r.d.nickname || '').toLowerCase() || null,
+    (r) => r.s ? r.s.total_cycles : null, (r) => r.s ? r.s.total_seconds : null,
+    (r) => r.s ? r.s.most_in_day : null, (r) => r.s ? ts(r.s.updated_at) : null,
+  ]);
 
-  const head = ['#', 'Owner', 'Type', 'Nickname', 'Cycles', 'Heat time', 'Most in a day', 'Stats synced', ''];
-  const nums = [0, 4, 5, 6];
+  const head = ['Type', 'Nickname', 'Cycles', 'Heat time', 'Most in a day', 'Stats synced', ''];
+  const nums = [2, 3, 4];
   const tbody = h('tbody');
   const addRow = (cells, cls) => tbody.append(h('tr', { class: cls }, cells.map((c, j) => h('td', { class: nums.includes(j) ? 'num' : null }, c))));
   const addPanel = (id, content) => { if (panel && panel.id === id) tbody.append(h('tr', { class: 'sub' }, h('td', { colspan: String(head.length) }, content()))); };
   const btn = (id, mode, label) => h('button', { class: 'act' + (panel && panel.id === id && panel.mode === mode ? ' on' : ''), onclick: () => togglePanel(id, mode) }, label);
 
-  list.forEach(({ d, s, p }, i) => {
-    addRow([i + 1, nameOf(p), rigType(d.device_type),
+  for (const { d, s, p } of list) {
+    addRow([rigType(d.device_type),
       h('div', null, d.nickname || h('span', { class: 'muted' }, '(none)'),
         d.has_serial ? null : h('span', { class: 'chip off', style: 'margin-left:6px', title: 'Not tied to a serial yet' }, 'no serial')),
       s ? s.total_cycles : '—', s ? dur(s.total_seconds) : '—', s ? s.most_in_day : '—', s ? ago(s.updated_at) : '—',
@@ -297,15 +505,15 @@ function viewRigs(X) {
     addPanel(d.id, () => panel.mode === 'history' ? snapView(d.id) : manageView(d, s, p, X));
     for (const r of records.get(d.id) || []) {
       const rs = X.S.get(r.id);
-      addRow(['', '', '', h('div', { class: 'muted' }, '↳ ', r.nickname || '(none)', h('div', { class: 'small' }, 'old totals, included above')),
+      addRow(['', h('div', { class: 'muted' }, '↳ ', r.nickname || '(none)', h('div', { class: 'small' }, 'old totals, included above')),
         rs ? rs.total_cycles : '—', rs ? dur(rs.total_seconds) : '—', '', '',
         h('div', { style: 'white-space:nowrap' }, btn(r.id, 'history', 'History'),
           h('button', { class: 'act', onclick: () => unmerge(r, d) }, 'Unmerge'))], 'rec');
       addPanel(r.id, () => snapView(r.id));
     }
-  });
-  return [search, h('div', { class: 'scroll' }, h('table', null,
-    h('thead', null, h('tr', null, head.map((x, j) => h('th', { class: nums.includes(j) ? 'num' : null }, x)))), tbody))];
+  }
+  return h('div', { class: 'scroll' }, h('table', null,
+    sortHead('rigs', head, nums), tbody));
 }
 
 function togglePanel(id, mode) {
@@ -349,14 +557,14 @@ function snapView(id) {
       return [s.captured_on, c, deltaCell, h('div', null, sec, h('span', { class: 'muted small' }, ' seconds')),
         h('div', { style: 'white-space:nowrap' }, save, h('button', { class: 'act', onclick: () => { editingDay = null; renderMain(); } }, 'Cancel'))];
     }
-    return [s.captured_on, s.total_cycles == null ? '—' : s.total_cycles, deltaCell, dur(s.total_seconds),
+    return [s.captured_on, s.total_cycles == null ? '—' : s.total_cycles, deltaCell, durCell(s.total_seconds),
       h('div', { style: 'white-space:nowrap' },
         h('button', { class: 'act', onclick: () => { editingDay = s.captured_on; renderMain(); } }, 'Edit'),
         h('button', { class: 'act danger', onclick: () => deleteSnap(id, s.captured_on) }, 'Delete'))];
   });
   return h('div', null,
     h('p', { class: 'muted small', style: 'margin:0 0 8px' }, 'One row per day. Weekly and monthly are today minus the row from 7 or 30 days back, so a wrong row here is what makes those look wonky.'),
-    table(['Day', 'Cycles', 'Change', 'Heat time', ''], rows, [1, 2]));
+    table(['Day', 'Cycles', 'Change', 'Heat time', ''], rows, [1, 2], 'snaps'));
 }
 
 async function deleteSnap(id, day) {
@@ -416,24 +624,47 @@ function manageView(d, s, p, X) {
       'Use this when the rig was factory reset and its counters went back to 0. Nothing changes on screen now; the next sync shows old + new.', go));
   }
 
-  // merge into another rig
+  // two slots for one rig
   const targets = (D.devices || []).filter((t) => t.id !== d.id && !t.merged_into && t.user_id === d.user_id && t.device_type === d.device_type);
   if (targets.length && !hasRecords) {
-    const pick = h('select', null, targets.map((t) => {
+    const opts = () => targets.map((t) => {
       const ts = X.S.get(t.id);
-      return h('option', { value: t.id }, (t.nickname || '(none)') + ' · ' + (ts ? ts.total_cycles : 0) + ' cycles');
-    }));
-    const go = h('button', { class: 'act' }, 'Merge');
-    go.addEventListener('click', async () => {
-      const t = targets.find((x) => x.id === pick.value);
-      if (!confirm('Add ' + label + '\'s totals to ' + (t.nickname || 'that rig') + ' and hide ' + label + ' as its old record?\n\nOnly for a rig that was reset and came back as a new slot. If both slots are the SAME rig without a reset, the cycles get counted twice: remove the duplicate instead.')) return;
-      go.disabled = true;
-      try { await api('/api/rigs/merge', { old: d.id, live: t.id }); toast('Merged'); await load(); }
-      catch (e) { toast(e.message, true); go.disabled = false; }
+      return h('option', { value: t.id }, (t.nickname || '(none)') + ' · ' + (ts ? ts.total_cycles : 0) + ' cycles' + (t.has_serial ? '' : ' · no serial') + (ts ? ' · synced ' + ago(ts.updated_at) : ''));
     });
-    sections.push(section('Merge into another rig',
-      'This slot holds totals from before a reset, and the rig now syncs to the one you pick. This one becomes its hidden old record.',
-      h('div', { class: 'line' }, pick, go)));
+    const mine = s ? s.total_cycles + ' cycles' : 'no stats';
+
+    const pickC = h('select', null, opts());
+    const goC = h('button', { class: 'act primary' }, 'Combine');
+    goC.addEventListener('click', async () => {
+      const t = targets.find((x) => x.id === pickC.value);
+      if (!confirm('Fold ' + label + ' (' + mine + ') into ' + (t.nickname || 'that rig') + ' and delete ' + label + '?\n\nThe higher reading wins and the daily history is joined day by day. Nothing gets added together.')) return;
+      goC.disabled = true;
+      try { await api('/api/rigs/combine', { dup: d.id, keep: t.id }); toast('Combined'); panel = null; await load(); }
+      catch (e) { toast(e.message, true); goC.disabled = false; }
+    });
+    sections.push(section('Same rig on two slots?',
+      'The usual case: one rig that shows up twice with about the same count. Combine keeps the higher number and deletes this slot.',
+      h('div', { class: 'line' }, 'Combine into', pickC, goC)));
+
+    const pickM = h('select', null, opts());
+    const goM = h('button', { class: 'act' }, 'Add totals');
+    goM.addEventListener('click', async () => {
+      const t = targets.find((x) => x.id === pickM.value);
+      if (!confirm('Was the rig RESET, so ' + (t.nickname || 'that slot') + ' started again from 0?\n\n' + label + '\'s ' + mine + ' get ADDED to it and ' + label + ' becomes its hidden old record.\n\nIf both slots are the same rig without a reset, cancel and use Combine, or the cycles get counted twice.')) return;
+      goM.disabled = true;
+      try {
+        try { await api('/api/rigs/merge', { old: d.id, live: t.id }); }
+        catch (e) {
+          if (!/look like the same rig/.test(e.message)) throw e;
+          if (!confirm(e.message + '\n\nOnly continue if you are SURE the rig was reset and has since done that much again. Add anyway?')) { goM.disabled = false; return; }
+          await api('/api/rigs/merge', { old: d.id, live: t.id, force: true });
+        }
+        toast('Merged'); panel = null; await load();
+      } catch (e) { toast(e.message, true); goM.disabled = false; }
+    });
+    sections.push(section('Rig was reset and came back as a new slot?',
+      'Only for a counter reset: this slot\'s totals are added to the new one, like the skrunk switch fix. It refuses a pair that looks like duplicates.',
+      h('div', { class: 'line' }, 'Add this slot\'s totals to', pickM, goM)));
   }
 
   // remove
@@ -472,8 +703,143 @@ function viewBlocked() {
       h('button', { class: 'act danger', onclick: async () => {
         if (!confirm('Unblock "' + b.pattern + '"?')) return;
         try { await api('/api/blocked/remove', { pattern: b.pattern }); toast('Removed'); await load(); } catch (e) { toast(e.message, true); }
-      } }, 'Remove')])) : h('p', { class: 'muted' }, 'Nothing blocked yet.'),
+      } }, 'Remove')]), [], 'blocked') : h('p', { class: 'muted' }, 'Nothing blocked yet.'),
   ];
+}
+
+// ---------- blocking (part42) ----------
+// Block / unblock one user, and the IPs they were seen on, inside their detail.
+function blockSection(p, X) {
+  if (BLOCK_MISSING()) return section('Blocking', null, h('span', { class: 'muted small' }, 'Needs part42-blocking.sql. Run it in the Supabase SQL Editor, then Reload.'));
+  const b = X.bannedAcct.get(p.id);
+  const ips = X.ipsBy.get(p.id) || [];
+  return section('Blocking', b ? 'Blocked ' + ago(b.created_at) + (b.note ? ': ' + b.note : '') : null,
+    h('div', { class: 'line' }, b
+      ? h('button', { class: 'act', onclick: () => unblockUser(p) }, 'Unblock account')
+      : h('button', { class: 'act danger', onclick: () => blockUser(p, X) }, 'Block account')),
+    h('div', { class: 'line' }, h('span', { class: 'muted small' }, 'IPs seen:'),
+      ips.length ? ips.map((r) => ipBlocked(X, r.ip)
+        ? h('span', { class: 'chip warn', title: 'blocked · last seen ' + ago(r.last_seen) }, r.ip)
+        : h('button', { class: 'act small', title: 'last seen ' + ago(r.last_seen) + '. Click to block this IP.', onclick: () => blockIp(r.ip, 'from ' + nameOf(p)) }, r.ip + ' · block'))
+        : h('span', { class: 'muted small' }, 'none recorded yet')));
+}
+
+async function blockIp(ip, note) {
+  if (!confirm('Block ' + ip + '? Anyone else on that network is blocked too.')) return;
+  try { await api('/api/ban/ip/add', { ip, note }); toast('Blocked ' + ip); await load(); } catch (e) { toast(e.message, true); }
+}
+
+const BLOCK_KEYS = ['blockedIps', 'blockedAccounts', 'seenIps'];
+const BLOCK_MISSING = () => BLOCK_KEYS.some((k) => ERR[k]);
+
+async function blockUser(p, X) {
+  const ips = (X.ipsBy.get(p.id) || []).map((r) => r.ip).filter((ip) => !ipBlocked(X, ip));
+  const note = prompt('Block ' + nameOf(p) + '? Everything the app does with the backend stops working for them (stats, friends, leaderboards, cloud). Nothing is deleted.\n\nNote for yourself (optional):', '');
+  if (note === null) return;
+  const alsoIps = ips.length && confirm('Also block the ' + ips.length + ' IP address(es) they were seen on?\n\n' + ips.join('\n') +
+    '\n\nThat stops them making a new account, but it also blocks anyone else on that network (home wifi, a phone carrier). OK to block the IPs too, Cancel for just the account.');
+  try {
+    await api('/api/ban/account/add', { id: p.id, note });
+    for (const ip of alsoIps ? ips : []) await api('/api/ban/ip/add', { ip, note: note || ('from ' + nameOf(p)) });
+    toast('Blocked ' + nameOf(p) + (alsoIps ? ' and ' + ips.length + ' IP(s)' : ''));
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function unblockUser(p) {
+  if (!confirm('Unblock ' + nameOf(p) + '? Any IPs you blocked stay blocked; remove those on the Blocking tab.')) return;
+  try { await api('/api/ban/account/remove', { id: p.id }); toast('Unblocked ' + nameOf(p)); await load(); } catch (e) { toast(e.message, true); }
+}
+
+function viewBlocking(X) {
+  if (BLOCK_MISSING()) {
+    return [h('div', { class: 'errbox' },
+      'Blocking needs part42-blocking.sql. Run it in the Supabase SQL Editor, then Reload. (',
+      BLOCK_KEYS.filter((k) => ERR[k]).map((k) => k + ': ' + ERR[k]).join('; '), ')')];
+  }
+  const out = [h('p', { class: 'muted small', style: 'margin-top:0' },
+    'Blocked accounts and IPs get a 403 on every database call and on rig-api. They can still sign in and open a Realtime socket, ',
+    'they just can\'t read or write anything. Each blocked call still costs a few hundred bytes of egress.')];
+
+  // block an IP
+  const ipIn_ = h('input', { type: 'text', placeholder: '1.2.3.4 or 1.2.3.0/24', style: 'width:220px' });
+  const ipNote = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:160px' });
+  const ipGo = h('button', { class: 'act primary' }, 'Block IP');
+  const doIp = async () => {
+    if (!ipIn_.value.trim()) return;
+    ipGo.disabled = true;
+    try { const r = await api('/api/ban/ip/add', { ip: ipIn_.value, note: ipNote.value }); toast('Blocked ' + r.ip); await load(); }
+    catch (e) { toast(e.message, true); ipGo.disabled = false; }
+  };
+  ipGo.addEventListener('click', doIp);
+  ipIn_.addEventListener('keydown', (e) => { if (e.key === 'Enter') doIp(); });
+  out.push(h('div', { class: 'card' }, ipIn_, ipNote, ipGo));
+
+  // block an account by code / number / name
+  const who = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
+  const whoNote = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:160px' });
+  const whoGo = h('button', { class: 'act primary' }, 'Block account');
+  const doWho = async () => {
+    if (!who.value.trim()) return;
+    whoGo.disabled = true;
+    try { const r = await api('/api/ban/account/add', { who: who.value, note: whoNote.value }); toast('Blocked ' + nameOf(X.P.get(r.id))); await load(); }
+    catch (e) { toast(e.message, true); whoGo.disabled = false; }
+  };
+  whoGo.addEventListener('click', doWho);
+  who.addEventListener('keydown', (e) => { if (e.key === 'Enter') doWho(); });
+  out.push(h('div', { class: 'card' }, who, whoNote, whoGo));
+
+  // blocked IPs, with who was seen on each
+  const ipsList = D.blockedIps || [];
+  out.push(h('h2', null, 'Blocked IPs (' + ipsList.length + ')'));
+  out.push(ipsList.length ? table(['IP or range', 'Accounts seen on it', 'Note', 'Since', ''], ipsList.map((b) => {
+    const who = [...new Set((D.seenIps || []).filter((r) => ipIn(r.ip, b.ip)).map((r) => r.user_id))];
+    return [
+      h('code', null, showIp(b.ip)),
+      who.length ? who.map((id) => h('span', { class: 'chip' }, nameOf(X.P.get(id)))) : h('span', { class: 'muted small' }, 'none seen'),
+      h('span', { class: 'small muted' }, b.note || ''), ago(b.created_at),
+      h('button', { class: 'act', onclick: async () => {
+        if (!confirm('Unblock ' + showIp(b.ip) + '?')) return;
+        try { await api('/api/ban/ip/remove', { ip: b.ip }); toast('Unblocked ' + showIp(b.ip)); await load(); } catch (e) { toast(e.message, true); }
+      } }, 'Unblock'),
+    ];
+  })) : h('p', { class: 'muted' }, 'No IPs blocked.'));
+
+  // blocked accounts
+  const accts = D.blockedAccounts || [];
+  out.push(h('h2', null, 'Blocked accounts (' + accts.length + ')'));
+  out.push(accts.length ? table(['User', 'Their IPs', 'Note', 'Since', ''], accts.map((b) => {
+    const p = X.P.get(b.user_id);
+    const ips = X.ipsBy.get(b.user_id) || [];
+    return [
+      h('div', null, h('a', { href: '#', onclick: (e) => { e.preventDefault(); tab = 'users'; openUser = b.user_id; panel = null; render(); } }, nameOf(p)), h('div', { class: 'muted small', title: b.user_id }, b.user_id.slice(0, 8))),
+      ips.length ? ips.map((r) => ipBlocked(X, r.ip)
+        ? h('span', { class: 'chip warn', title: 'blocked' }, r.ip)
+        : h('button', { class: 'act small', title: 'Block this IP too', onclick: () => blockIp(r.ip, 'from ' + nameOf(p)) }, r.ip + ' · block'))
+        : h('span', { class: 'muted small' }, 'none seen'),
+      h('span', { class: 'small muted' }, b.note || ''), ago(b.created_at),
+      h('button', { class: 'act', onclick: () => unblockUser(p || { id: b.user_id, anon_number: '?' }) }, 'Unblock'),
+    ];
+  })) : h('p', { class: 'muted' }, 'No accounts blocked.'));
+
+  // every IP seen, for finding who's on what
+  const seen = D.seenIps || [];
+  out.push(h('h2', null, 'IPs seen in the last 30 days (' + new Set(seen.map((r) => r.ip)).size + ')'));
+  out.push(h('p', { class: 'muted small', style: 'margin-top:0' },
+    'Recorded on requests that write (stat syncs, settings, cloud), at most every 15 minutes. Read only requests aren\'t recorded, so an account that only reads may not show here; use the Logs Explorer for those.'));
+  const byIp = new Map();
+  for (const r of seen) { if (!byIp.has(r.ip)) byIp.set(r.ip, []); byIp.get(r.ip).push(r); }
+  const rows = [...byIp.entries()]
+    .filter(([ip, rs]) => !query || ip.includes(query) || rs.some((r) => nameOf(X.P.get(r.user_id)).toLowerCase().includes(query)))
+    .slice(0, 300).map(([ip, rs]) => [
+      h('code', null, ip),
+      rs.map((r) => h('span', { class: 'chip' + (X.bannedAcct.has(r.user_id) ? ' warn' : '') }, nameOf(X.P.get(r.user_id)))),
+      ago(rs[0].last_seen),
+      ipBlocked(X, ip) ? h('span', { class: 'chip warn' }, 'blocked') : h('button', { class: 'act danger', onclick: () => blockIp(ip) }, 'Block'),
+    ]);
+  out.push(search);
+  out.push(rows.length ? table(['IP', 'Accounts', 'Last seen', ''], rows) : h('p', { class: 'muted' }, 'Nothing recorded yet.'));
+  return out;
 }
 
 // ---------- API access (part35) ----------
@@ -481,92 +847,84 @@ const ACCESS_KEYS = ['access', 'purchases', 'liveKeys'];
 const HOW = { bmc: 'Bought', admin: 'Given by you', existing: 'Had keys already' };
 const money = (p) => p.amount == null ? '' : (p.currency === 'USD' || !p.currency ? '$' : p.currency + ' ') + Number(p.amount).toFixed(2);
 
-function viewAccess(X) {
-  const missing = ACCESS_KEYS.filter((k) => ERR[k]);
-  if (missing.length) {
-    return [h('div', { class: 'errbox' },
-      'API access needs part35-api-access.sql. Run it in the Supabase SQL Editor, then Reload. (',
-      missing.map((k) => k + ': ' + ERR[k]).join('; '), ')')];
+// API access for one user, inside their detail.
+function accessSection(p, X) {
+  const acc = (D.access || []).find((a) => a.user_id === p.id);
+  const keys = (D.liveKeys || []).filter((k) => k.user_id === p.id).length;
+  const mine = (D.purchases || []).filter((x) => x.user_id === p.id);
+  const bought = mine.length ? h('div', { class: 'line small' }, h('span', { class: 'muted' }, 'Purchases:'),
+    mine.map((x) => h('span', { class: 'chip' + (x.status === 'refunded' ? ' off' : '') }, money(x) + ' · ' + ago(x.created_at) + (x.status === 'refunded' ? ' · refunded' : '')))) : null;
+  if (acc) {
+    const remove = h('button', { class: 'act danger' }, 'Remove API access');
+    remove.addEventListener('click', async () => {
+      if (!confirm('Take API access off ' + nameOf(p) + '?' + (keys ? ' Their ' + keys + ' key(s) stop working right away and are deleted.' : '') +
+        (acc.source === 'bmc' ? '\n\nThey paid for this. Refund them on Buy Me a Coffee too if that is the plan.' : ''))) return;
+      remove.disabled = true;
+      try { await api('/api/access/revoke', { id: p.id }); toast('API access removed'); await load(); } catch (e) { toast(e.message, true); remove.disabled = false; }
+    });
+    return section('API access', null,
+      h('div', { class: 'line' }, h('span', { class: 'chip' }, HOW[acc.source] || acc.source),
+        h('span', { class: 'small' }, 'since ' + ago(acc.granted_at) + ' · ' + keys + ' live key' + (keys === 1 ? '' : 's')),
+        acc.note ? h('span', { class: 'muted small' }, acc.note) : null),
+      bought, h('div', { class: 'line' }, remove));
   }
-  const keysBy = new Map();
-  for (const k of D.liveKeys || []) keysBy.set(k.user_id, (keysBy.get(k.user_id) || 0) + 1);
-  const purchases = D.purchases || [];
-  const waiting = purchases.filter((p) => p.status === 'unmatched');
-  const out = [];
-
-  // give it to someone
-  const who = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
-  const note = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:160px' });
+  const note = h('input', { type: 'text', placeholder: 'Note (optional)', maxlength: '200', style: 'flex:1;min-width:140px' });
   const give = h('button', { class: 'act primary' }, 'Give API access');
-  const doGive = async () => {
-    if (!who.value.trim()) return;
+  give.addEventListener('click', async () => {
     give.disabled = true;
-    try {
-      const r = await api('/api/access/grant', { who: who.value, note: note.value });
-      toast('API access given to ' + nameOf(X.P.get(r.id)));
-      await load();
-    } catch (e) { toast(e.message, true); give.disabled = false; }
-  };
-  give.addEventListener('click', doGive);
-  who.addEventListener('keydown', (e) => { if (e.key === 'Enter') doGive(); });
-  out.push(h('div', { class: 'card' }, who, note, give));
+    try { await api('/api/access/grant', { who: p.id, note: note.value }); toast('API access given to ' + nameOf(p)); await load(); }
+    catch (e) { toast(e.message, true); give.disabled = false; }
+  });
+  return section('API access', 'No access. They can buy it in the app, or you can give it.', bought, h('div', { class: 'line' }, note, give));
+}
 
-  // purchases nobody matched
-  out.push(h('h2', null, 'Purchases waiting for an account (' + waiting.length + ')'));
-  if (!waiting.length) out.push(h('p', { class: 'muted' }, 'None. Every purchase matched a friend code.'));
-  for (const p of waiting) {
-    const to = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
-    const assign = h('button', { class: 'act primary' }, 'Give to them');
-    const dismiss = h('button', { class: 'act' }, 'Not an API purchase');
-    assign.addEventListener('click', async () => {
-      if (!to.value.trim()) return;
-      assign.disabled = true;
-      try { const r = await api('/api/purchases/assign', { id: p.id, who: to.value }); toast('Unlocked ' + nameOf(X.P.get(r.id))); await load(); }
-      catch (e) { toast(e.message, true); assign.disabled = false; }
-    });
-    dismiss.addEventListener('click', async () => {
-      if (!confirm('Take this purchase off the waiting list without unlocking anyone?')) return;
-      try { await api('/api/purchases/dismiss', { id: p.id }); toast('Dismissed'); await load(); } catch (e) { toast(e.message, true); }
-    });
-    out.push(h('div', { class: 'card' },
-      h('div', { style: 'min-width:240px;flex:1' },
-        h('div', { class: 'name' }, (p.supporter_name || 'Someone') + ' · ' + money(p)),
-        h('div', { class: 'muted small' }, (p.supporter_email || 'no email'), ' · ', ago(p.created_at), ' · purchase ', String(p.id)),
-        h('div', { class: 'small', style: 'margin-top:4px' }, 'Typed: ',
-          (p.answers || []).length ? p.answers.map((a) => h('span', { class: 'chip' }, a)) : h('span', { class: 'muted' }, 'nothing')),
-        p.note ? h('div', { class: 'small muted' }, 'Note: ' + p.note) : null),
-      to, assign, dismiss));
-  }
+// Purchases whose friend code matched nobody. Shown above the users list.
+function waitingPurchases(X) {
+  const waiting = (D.purchases || []).filter((x) => x.status === 'unmatched');
+  if (!waiting.length) return null;
+  return h('div', { style: 'margin-bottom:14px' },
+    h('h2', { style: 'margin-top:0' }, 'API purchases waiting for an account (' + waiting.length + ')'),
+    waiting.map((x) => {
+      const to = h('input', { type: 'text', placeholder: 'Friend code, #number or name', style: 'width:220px' });
+      const assign = h('button', { class: 'act primary' }, 'Give to them');
+      const dismiss = h('button', { class: 'act' }, 'Not an API purchase');
+      assign.addEventListener('click', async () => {
+        if (!to.value.trim()) return;
+        assign.disabled = true;
+        try { const r = await api('/api/purchases/assign', { id: x.id, who: to.value }); toast('Unlocked ' + nameOf(X.P.get(r.id))); await load(); }
+        catch (e) { toast(e.message, true); assign.disabled = false; }
+      });
+      dismiss.addEventListener('click', async () => {
+        if (!confirm('Take this purchase off the waiting list without unlocking anyone?')) return;
+        try { await api('/api/purchases/dismiss', { id: x.id }); toast('Dismissed'); await load(); } catch (e) { toast(e.message, true); }
+      });
+      return h('div', { class: 'card' },
+        h('div', { style: 'min-width:240px;flex:1' },
+          h('div', { class: 'name' }, (x.supporter_name || 'Someone') + ' · ' + money(x)),
+          h('div', { class: 'muted small' }, (x.supporter_email || 'no email'), ' · ', ago(x.created_at), ' · purchase ', String(x.id)),
+          h('div', { class: 'small', style: 'margin-top:4px' }, 'Typed: ',
+            (x.answers || []).length ? x.answers.map((a) => h('span', { class: 'chip' }, a)) : h('span', { class: 'muted' }, 'nothing')),
+          x.note ? h('div', { class: 'small muted' }, 'Note: ' + x.note) : null),
+        to, assign, dismiss);
+    }));
+}
 
-  // who has it
-  const access = D.access || [];
-  out.push(h('h2', null, 'Who has API access (' + access.length + ')'));
-  out.push(access.length ? table(['User', 'How', 'Since', 'Live keys', 'Note', ''], access.map((a) => {
-    const p = X.P.get(a.user_id);
-    return [
-      h('div', null, h('div', null, nameOf(p)), h('div', { class: 'muted small', title: a.user_id }, a.user_id.slice(0, 8))),
-      h('span', { class: 'chip' }, HOW[a.source] || a.source), ago(a.granted_at), keysBy.get(a.user_id) || 0,
-      h('span', { class: 'small muted' }, a.note || (a.purchase_id ? 'purchase ' + a.purchase_id : '')),
-      h('button', { class: 'act danger', onclick: async () => {
-        const n = keysBy.get(a.user_id) || 0;
-        if (!confirm('Take API access off ' + nameOf(p) + '?' + (n ? ' Their ' + n + ' key(s) stop working right away and are deleted.' : '') +
-          (a.source === 'bmc' ? '\n\nThey paid for this. Refund them on Buy Me a Coffee too if that is the plan.' : ''))) return;
-        try { await api('/api/access/revoke', { id: a.user_id }); toast('API access removed'); await load(); } catch (e) { toast(e.message, true); }
-      } }, 'Remove'),
-    ];
-  }), [3]) : h('p', { class: 'muted' }, 'Nobody yet.'));
-
-  // every purchase
+// Every BMC purchase, in a drop down at the top of the Users page.
+function allPurchases(X) {
+  const all = D.purchases || [];
+  const btn = h('button', { class: 'act', onclick: () => { showAllPurchases = !showAllPurchases; renderMain(); } },
+    (showAllPurchases ? '▾' : '▸') + ' Buy Me a Coffee purchases (' + all.length + ')');
+  if (!showAllPurchases) return h('div', { style: 'margin-bottom:14px' }, btn);
   const ST = { matched: 'unlocked', unmatched: 'waiting', refunded: 'refunded', test: 'test', other: 'not API' };
-  out.push(h('h2', null, 'All purchases'));
-  out.push(purchases.length ? table(['When', 'Status', 'Supporter', 'Amount', 'Extra', 'Typed', 'Account'], purchases.map((p) => [
-    ago(p.created_at),
-    h('span', { class: 'chip' + (p.status === 'refunded' || p.status === 'other' || p.status === 'test' ? ' off' : '') }, ST[p.status] || p.status),
-    h('div', null, h('div', null, p.supporter_name || ''), h('div', { class: 'muted small' }, p.supporter_email || '')),
-    money(p), p.extra_titles || '', (p.answers || []).join(', '),
-    p.user_id ? nameOf(X.P.get(p.user_id)) + (p.matched_by === 'admin' ? ' (by you)' : '') : '',
-  ]), [3]) : h('p', { class: 'muted' }, 'No purchases yet. "Send Test" on Buy Me a Coffee shows up here as a test.'));
-  return out;
+  return h('div', { style: 'margin-bottom:14px' }, btn, h('div', { style: 'margin-top:8px' },
+    all.length ? table(['When', 'Status', 'Supporter', 'Amount', 'Extra', 'Typed', 'Account'], all.map((x) => [
+      agoCell(x.created_at),
+      h('span', { class: 'chip' + (['refunded', 'other', 'test'].includes(x.status) ? ' off' : '') }, ST[x.status] || x.status),
+      h('div', null, h('div', null, x.supporter_name || ''), h('div', { class: 'muted small' }, x.supporter_email || '')),
+      h('span', { 'data-s': x.amount == null ? '' : String(x.amount) }, money(x)), x.extra_titles || '', (x.answers || []).join(', '),
+      x.user_id ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); openUser = x.user_id; panel = null; renderMain(); } },
+        nameOf(X.P.get(x.user_id)) + (x.matched_by === 'admin' ? ' (by you)' : '')) : '',
+    ]), [3], 'purchases') : h('p', { class: 'muted' }, 'No purchases yet.')));
 }
 
 $('reload').addEventListener('click', load);

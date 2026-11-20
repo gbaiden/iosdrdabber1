@@ -1,6 +1,8 @@
 mod ble;
+mod local_server;
 
 use ble::Ble;
+use local_server::LocalServer;
 use tauri::{Emitter, Manager, State};
 
 // Thin command layer over ble.rs. Names and arguments mirror what
@@ -99,6 +101,8 @@ pub fn run() {
                 let _ = handle.emit(event, payload);
             });
             app.manage(Ble::new(sink));
+            // Localhost server for same-machine overlays/scripts (desktop only).
+            app.manage(LocalServer::new(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -111,6 +115,10 @@ pub fn run() {
             ble_read,
             ble_start_notifications,
             ble_stop_notifications,
+            local_server::local_publish_state,
+            local_server::local_configure,
+            local_server::local_command_result,
+            local_server::local_call_count,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

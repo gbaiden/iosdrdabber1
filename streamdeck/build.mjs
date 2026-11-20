@@ -1,8 +1,10 @@
 // Bundles src/ into the plugin folder. `node build.mjs --watch` rebuilds on save.
 import * as esbuild from "esbuild";
-import { writeFileSync } from "fs";
+import { writeFileSync, mkdirSync } from "fs";
 
 const OUT = "com.skrunk.rigcontrol.sdPlugin/bin";
+// git doesn't track empty dirs, so bin/ may not exist on a fresh checkout.
+mkdirSync(OUT, { recursive: true });
 const opts = {
   entryPoints: ["src/plugin.ts"],
   bundle: true,

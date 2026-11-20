@@ -1,0 +1,10 @@
+{
+  "name": "rig-control-alexa",
+  "version": "1.0.0",
+  "description": "Alexa skill for the Dr Dabber Switch controller remote API",
+  "main": "index.js",
+  "license": "ISC",
+  "dependencies": {
+    "ask-sdk-core": "^2.14.0"
+  }
+}
