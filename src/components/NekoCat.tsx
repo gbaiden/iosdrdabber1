@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { prefersReducedMotion } from "../halloween";
 import witchSheetUrl from "../assets/neko-witch.png";
+import santaSheetUrl from "../assets/neko-santa.png";
 import plainSheetUrl from "../assets/neko.png";
 
 /**
@@ -55,12 +56,12 @@ interface Props {
   container: RefObject<HTMLDivElement | null>;
   /** The view whose button Neko should go and sleep on. */
   target: string;
-  /** The witch's hat (Halloween season). Same frames either way. */
-  hat?: boolean;
+  /** Seasonal hat: "witch" in October, "santa" in December. Same frames either way. */
+  hat?: "witch" | "santa" | null;
 }
 
-export default function NekoCat({ container, target, hat = false }: Props) {
-  const sheetUrl = hat ? witchSheetUrl : plainSheetUrl;
+export default function NekoCat({ container, target, hat = null }: Props) {
+  const sheetUrl = hat === "witch" ? witchSheetUrl : hat === "santa" ? santaSheetUrl : plainSheetUrl;
   const [frame, setFrame] = useState<Frame>("sleep1");
   const [phase, setPhase] = useState<Phase>("sleep");
   const elRef = useRef<HTMLDivElement>(null);

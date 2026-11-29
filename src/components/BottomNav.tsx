@@ -19,6 +19,8 @@ interface Props {
   allowHide?: boolean;
   /** Halloween season: Neko wears a witch's hat and there are pumpkins. */
   halloween?: boolean;
+  /** Christmas season: Neko wears a Santa hat on a dusting of snow. */
+  christmas?: boolean;
 }
 
 // Remembered, because someone who wants the bar out of the way wants it out of
@@ -40,6 +42,7 @@ export default function BottomNav({
   showExternal = true,
   allowHide = true,
   halloween = false,
+  christmas = false,
 }: Props) {
   const linksRef = useRef<HTMLDivElement>(null);
   const [stored, setStored] = useState(readHidden);
@@ -116,7 +119,9 @@ export default function BottomNav({
             <span className="nav-pumpkin nav-pumpkin-c" aria-hidden="true" />
           </>
         )}
-        {!hidden && <NekoCat container={linksRef} target={view} hat={halloween} />}
+        {/* In December the bar has a light dusting of snow for Neko to nap on. */}
+        {christmas && !hidden && <span className="nav-dusting" aria-hidden="true" />}
+        {!hidden && <NekoCat container={linksRef} target={view} hat={halloween ? "witch" : christmas ? "santa" : null} />}
       </div>
 
       {/* Sits inside the bar on the right, and becomes a small tab on the

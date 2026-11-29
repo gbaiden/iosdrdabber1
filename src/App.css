@@ -2309,6 +2309,90 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 
 
 /* =====================================================================
+   Christmas (December 1st-26th): Neko in a Santa hat, warm pixel lights under
+   the header, pixel snow, a snowbank along the bottom with a snowman and a
+   reindeer, frost in the panel corners, a puff of snow off FIRE and a gift
+   when a session ends. Pixel art, decoration only, no colors of the app
+   change. html.xm is set by App; motion is off for reduced motion.
+   ===================================================================== */
+.xm-tree { display: inline-block; vertical-align: -2px; margin-right: 6px; image-rendering: pixelated; }
+
+/* string lights hanging under the header */
+html.xm .device-bar { position: relative; }
+.xm-lights { position: absolute; left: 0; right: 0; top: calc(100% - 4px); height: 20px; pointer-events: none; z-index: 1; }
+.xm-wire { position: absolute; left: 0; top: 0; }
+.xm-wire path { stroke: #2c2c33; stroke-width: 1.5; }
+.xm-bulb { position: absolute; width: 5px; height: 8px; }
+.xm-bulb img { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+.xm-bulb-glow { position: absolute; left: -5px; top: -2px; width: 15px; height: 15px; border-radius: 50%; }
+.xm-bulb-on, .xm-bulb-glow { animation: xm-twinkle 4s steps(1, end) infinite; animation-duration: inherit; animation-delay: inherit; }
+@keyframes xm-twinkle { 0% { opacity: 1; } 82% { opacity: 0; } 100% { opacity: 1; } }
+
+/* pixel snow falling behind the nav bar */
+.xm-snow { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+.xm-snow > span { position: absolute; top: -6px; background: #fff; animation: xm-fall linear infinite; }
+@keyframes xm-fall { 0% { transform: translateY(-6px); } 100% { transform: translateY(106vh) translateX(14px); } }
+
+/* snowbank along the bottom (behind the nav bar), snowman and reindeer in it, at 2x */
+.xm-scene { position: fixed; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none; z-index: 19; }
+.xm-bank {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 36px;
+  background: url("./assets/xmas/snowbank.png") repeat-x 0 0 / 192px 36px; image-rendering: pixelated;
+}
+.xm-snowman, .xm-reindeer { position: absolute; bottom: 18px; zoom: 2; image-rendering: pixelated; }
+.xm-snowman { left: 14px; }
+.xm-reindeer { right: 32px; }
+/* the bank is drawn after them, so their feet sit in the snow */
+.xm-scene .xm-bank { z-index: 1; }
+@media (max-width: 600px) { .xm-snowman, .xm-reindeer { display: none; } }
+html.nav-hidden .xm-scene { display: none; }
+
+/* a light dusting of snow on the nav bar for Neko to nap on */
+.nav-dusting {
+  position: absolute; left: 8px; right: 8px; top: -3px; height: 4px; pointer-events: none;
+  background: url("./assets/xmas/dusting.png") repeat-x 0 0; image-rendering: pixelated;
+}
+
+/* frost creeping into panel corners (the cobweb spots) */
+html.xm .profile-toggle, html.xm .mode-toggle, html.xm .device-curve-panel { position: relative; }
+html.xm .profile-toggle::after, html.xm .mode-toggle::after, html.xm .device-curve-panel::after {
+  content: ""; position: absolute; width: 30px; height: 30px; pointer-events: none;
+  background: url("./assets/xmas/frost-corner.png") no-repeat 0 0 / 100% 100%; image-rendering: pixelated; opacity: .3;
+}
+html.xm .profile-toggle::after { top: 0; left: 0; }
+html.xm .mode-toggle::after { right: 0; bottom: 0; transform: rotate(180deg); }
+html.xm .device-curve-panel::after { top: 0; right: 0; transform: scaleX(-1); }
+
+/* FIRE: a puff of snow when a session starts, a gift when it ends */
+html.xm .controls { position: relative; }
+html.xm .fire-btn, html.xm .fire-btn-heating { position: relative; z-index: 1; }
+.fire-puff {
+  position: absolute; left: 50%; top: 0; width: 48px; height: 52px; margin-left: -24px; margin-top: -40px;
+  z-index: 2; pointer-events: none; image-rendering: pixelated;
+  background: url("./assets/xmas/puff-strip.png") no-repeat 0 0 / 240px 52px;
+  animation: xm-puff .6s steps(5) forwards;
+}
+@keyframes xm-puff { 0% { background-position: 0 0; opacity: 1; } 99% { opacity: 1; } 100% { background-position: -240px 0; opacity: 0; } }
+.fire-gift {
+  position: absolute; left: 50%; top: 50%; z-index: 0; pointer-events: none; line-height: 0;
+  animation: fire-gift 1.6s cubic-bezier(.3,.6,.4,1) forwards;
+}
+.fire-gift img { width: 28px; height: 30px; image-rendering: pixelated; }
+@keyframes fire-gift {
+  0% { transform: translate(-50%, -50%) scale(.6); opacity: 0; }
+  12% { opacity: 1; }
+  40% { transform: translate(calc(-50% + 20px), calc(-50% - 130px)) rotate(-8deg); opacity: 1; }
+  60% { transform: translate(calc(-50% + 30px), calc(-50% - 150px)) rotate(6deg); opacity: 1; }
+  100% { transform: translate(calc(-50% + 50px), calc(-50% - 200px)) rotate(0deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xm-bulb-on, .xm-bulb-glow { animation: none; }
+  .fire-puff, .fire-gift { display: none; }
+}
+
+
+/* =====================================================================
    POLISH (Nov 2026)
    One of everything: one dialog, one sheet for Settings / Lights / Stats,
    one button set, one toggle, one slider. All of it neutral: the profile

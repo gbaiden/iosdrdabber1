@@ -17,6 +17,12 @@ import HalloweenBats from "./components/HalloweenBats";
 import HalloweenSpider from "./components/HalloweenSpider";
 import SpookySkeleton from "./components/SpookySkeleton";
 import { isHalloweenSeason } from "./halloween";
+import ChristmasLights from "./components/ChristmasLights";
+import ChristmasSnow from "./components/ChristmasSnow";
+import ChristmasScene from "./components/ChristmasScene";
+import { isChristmasSeason } from "./christmas";
+import xmasTreeUrl from "./assets/xmas/tree.png";
+import xmasGiftUrl from "./assets/xmas/gift.png";
 import { openSupport } from "./services/bmc";
 import NumBox from "./components/NumBox";
 import { IconSettings, IconLight, IconStats, IconShare, IconDonate, IconBluetooth, IconPower, IconBroom, IconCheck, IconClose, IconInfo } from "./components/Icons";
@@ -504,13 +510,23 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("hw", halloween);
   }, [halloween]);
-  // A bat flutters out from behind FIRE when a session ends.
+  // Christmas decorations (Santa hat, lights, snow, snowbank scene, frost).
+  // Checked once per launch; December 1st to the 26th only.
+  const [christmas] = useState(isChristmasSeason);
+  // html.xm turns on the CSS-only decorations (frost in the panel corners).
+  useEffect(() => {
+    document.documentElement.classList.toggle("xm", christmas);
+  }, [christmas]);
+  // A bat (Halloween) or a gift (Christmas) pops out from behind FIRE when a
+  // session ends; at Christmas a puff of snow comes off it when one starts.
   const [fireBat, setFireBat] = useState(0);
+  const [firePuff, setFirePuff] = useState(0);
   const wasHeating = useRef(false);
   useEffect(() => {
-    if (halloween && wasHeating.current && !state.heating && state.connected) setFireBat(n => n + 1);
+    if ((halloween || christmas) && wasHeating.current && !state.heating && state.connected) setFireBat(n => n + 1);
+    if (christmas && !wasHeating.current && state.heating && state.connected) setFirePuff(n => n + 1);
     wasHeating.current = state.heating;
-  }, [halloween, state.heating, state.connected]);
+  }, [halloween, christmas, state.heating, state.connected]);
   const [localShutoff, setLocalShutoff] = useState(0);
 
   // Keep local target in sync when not editing or holding +/-
@@ -1252,7 +1268,7 @@ export default function App() {
       {/* Device Bar */}
       <div className="device-bar">
         <div className="device-bar-left">
-          <span className="device-name-label">Skrunks{halloween && <span className="hw-pumpkin" aria-hidden="true">🎃</span>} <span className="device-name-sub">Switch Controller</span></span>
+          <span className="device-name-label">{christmas && <img className="xm-tree" src={xmasTreeUrl} alt="" aria-hidden="true" width={13} height={16} draggable={false} />}Skrunks{halloween && <span className="hw-pumpkin" aria-hidden="true">🎃</span>} <span className="device-name-sub">Switch Controller</span></span>
         </div>
         <div className="device-bar-right">
           {/* One icon set, no labels: titles carry the names. Share and Buy Me
@@ -1298,6 +1314,7 @@ export default function App() {
             </button>
           )}
         </div>
+        {christmas && <ChristmasLights />}
       </div>
 
       {/* Settings */}
@@ -1607,7 +1624,10 @@ export default function App() {
           {/* RIGHT COLUMN: fire, hold timer */}
           <div className="ls-right">
             <div className="controls">
-              {fireBat > 0 && <span key={fireBat} className="fire-bat" aria-hidden="true"><span>🦇</span></span>}
+              {fireBat > 0 && (christmas
+                ? <span key={fireBat} className="fire-gift" aria-hidden="true"><img src={xmasGiftUrl} alt="" width={14} height={15} draggable={false} /></span>
+                : <span key={fireBat} className="fire-bat" aria-hidden="true"><span>🦇</span></span>)}
+              {firePuff > 0 && <span key={`p${firePuff}`} className="fire-puff" aria-hidden="true" />}
               <div className="fire-ring-wrap">
               <FireRing heating={state.heating} countdown={state.countdown} />
               {state.heating ? (
@@ -1913,10 +1933,13 @@ export default function App() {
         showExternal={!isNativeApp}
         allowHide
         halloween={halloween}
+        christmas={christmas}
       />
       {halloween && <HalloweenBats />}
       {halloween && <HalloweenSpider />}
       {halloween && <SpookySkeleton />}
+      {christmas && <ChristmasSnow />}
+      {christmas && <ChristmasScene />}
     </>
   );
 }
