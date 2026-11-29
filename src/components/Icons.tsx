@@ -50,3 +50,7 @@ export const IconBroom = () => (
 export const IconBatteryLow = () => (
   <svg {...base} width={20} height={20}><rect x="2" y="7" width="17" height="10" rx="2" /><path d="M22 11v2M6 10.5v3" /></svg>
 );
+/** Points right; rotate it to point down (the curve panel turns it when open). */
+export const IconChevron = () => (
+  <svg {...base} width={18} height={18} strokeWidth={2.2}><path d="M9 6l6 6-6 6" /></svg>
+);

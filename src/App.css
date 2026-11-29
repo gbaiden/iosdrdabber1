@@ -128,7 +128,11 @@ body {
 /* Scrolling the curve (or a point being edited) into view stops above the
    fixed bottom nav instead of sliding underneath it. */
 .device-curve-panel, .dcg-item { scroll-margin-bottom: calc(var(--nav-height, 56px) + 12px); }
-.device-curve-chevron { font-size: 20px; line-height: 1; opacity: 0.8; flex-shrink: 0; font-weight: bold; }
+.device-curve-chevron {
+  width: 24px; height: 24px; display: grid; place-items: center; flex-shrink: 0; opacity: 0.8;
+  transition: transform var(--dur) var(--ease);
+}
+.device-curve-panel:not(.device-curve-collapsed) .device-curve-chevron { transform: rotate(90deg); }
 .device-curve-title { font-size: var(--fs-md); font-weight: 600; }
 /* --- Curve graph canvas --- */
 .dcg-axis-label {

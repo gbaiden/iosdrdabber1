@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, memo, useCallback } from "react";
 import type { DeviceCurvePoint } from "../services";
 import { validateCurve } from "../services/profileCodec";
 import { selectAllProps } from "../inputHelpers";
-import { IconLock, IconUnlock, IconClose } from "./Icons";
+import { IconLock, IconUnlock, IconClose, IconChevron } from "./Icons";
 
 const STORAGE_KEY = "switch2_device_curve";
 // Per-profile "lock curve shape" flags, as {"1": true, ...}. Device-local on
@@ -747,7 +747,9 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
     <div ref={panelRef} className={`device-curve-panel${collapsed ? " device-curve-collapsed" : ""}`}>
       <button className="device-curve-header device-curve-toggle" onClick={toggleCollapsed}>
         <span className="device-curve-title">Custom curve</span>
-        <span className="device-curve-chevron">{collapsed ? "›" : "⌄"}</span>
+        {/* An SVG, not a text character: "⌄" isn't in Inter, and the fallback
+            font on Windows drew it below the button, where clicks missed. */}
+        <span className="device-curve-chevron"><IconChevron /></span>
       </button>
 
       {!collapsed && (
