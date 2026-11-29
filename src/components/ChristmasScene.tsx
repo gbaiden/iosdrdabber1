@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { prefersReducedMotion } from "../halloween";
 import snowman from "../assets/xmas/snowman.png";
 import snowmanBlink from "../assets/xmas/snowman-blink.png";
@@ -34,53 +34,29 @@ function useLoop(steps: Step[]): string {
   return steps[i][0];
 }
 
+/** The reindeer with its idle loop. Rendered twice: in the scene (wide
+ *  screens) and standing on the nav bar's hide button (phones). CSS shows one. */
+export function ChristmasReindeer({ className }: { className: string }) {
+  const rd = useLoop(REINDEER);
+  return <img className={className} src={rd} alt="" aria-hidden="true" width={40} height={34} draggable={false} />;
+}
+
 /**
  * The snowbank along the bottom of the screen, behind the nav bar, with a
  * snowman standing in it on the left and a reindeer on the right facing in.
  * Pixel art at 2x. Decorative: aria-hidden, takes no taps.
  *
  * Phones (600px and under) have no room right of the nav bar, because the
- * hide-bar button sits there, so the reindeer (at 1x) stands on top of that
- * button instead. Its spot is measured, since the button moves with the bar
- * height and the iOS safe area.
+ * hide-bar button sits there, so that reindeer is hidden and BottomNav puts
+ * one on top of the button instead (inside it, so it moves with it).
  */
 export default function ChristmasScene() {
   const sm = useLoop(SNOWMAN);
-  const rd = useLoop(REINDEER);
-  const deerRef = useRef<HTMLImageElement>(null);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 600px)");
-    const place = () => {
-      const el = deerRef.current;
-      if (!el) return;
-      const btn = document.querySelector<HTMLElement>(".bottom-nav-toggle");
-      if (!mq.matches || !btn) {
-        el.classList.remove("xm-reindeer-perch");
-        el.style.left = el.style.top = "";
-        return;
-      }
-      const r = btn.getBoundingClientRect();
-      el.classList.add("xm-reindeer-perch");
-      el.style.left = `${Math.round(r.left + r.width / 2 - 20)}px`;
-      el.style.top = `${Math.round(r.top - 33)}px`; // hooves on the button's top edge
-    };
-    place();
-    const late = window.setTimeout(place, 600); // after fonts and the bar settle
-    window.addEventListener("resize", place);
-    mq.addEventListener("change", place);
-    return () => {
-      window.clearTimeout(late);
-      window.removeEventListener("resize", place);
-      mq.removeEventListener("change", place);
-    };
-  }, []);
-
   return (
     <div className="xm-scene" aria-hidden="true">
       <div className="xm-bank" />
       <img className="xm-snowman" src={sm} alt="" width={30} height={40} draggable={false} />
-      <img ref={deerRef} className="xm-reindeer" src={rd} alt="" width={40} height={34} draggable={false} />
+      <ChristmasReindeer className="xm-reindeer" />
     </div>
   );
 }

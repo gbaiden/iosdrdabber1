@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import NekoCat from "./NekoCat";
+import { ChristmasReindeer } from "./ChristmasScene";
 
 export type NavView = "controller" | "social" | "deals";
 
@@ -135,6 +136,10 @@ export default function BottomNav({
           title={hidden ? "Show the bar" : "Hide the bar"}
         >
           {hidden ? "▴" : "▾"}
+          {/* Phones, in December: the reindeer stands on this button, since
+              there's no room for it beside the bar. Inside the button, so it
+              moves with it; it takes no taps. */}
+          {christmas && !hidden && <ChristmasReindeer className="nav-reindeer" />}
         </button>
       )}
     </nav>
