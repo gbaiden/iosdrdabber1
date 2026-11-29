@@ -2315,7 +2315,7 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 /* =====================================================================
    Christmas (December 1st-26th): Neko in a Santa hat, warm pixel lights under
    the header, pixel snow, a snowbank along the bottom with a snowman and a
-   reindeer, frost in the panel corners, a puff of snow off FIRE and a gift
+   reindeer, a puff of snow off FIRE and a gift
    when a session ends. Pixel art, decoration only, no colors of the app
    change. html.xm is set by App; motion is off for reduced motion.
    ===================================================================== */
@@ -2364,16 +2364,6 @@ html.nav-hidden .xm-scene { display: none; }
   position: absolute; left: 8px; right: 8px; top: -3px; height: 4px; pointer-events: none;
   background: url("./assets/xmas/dusting.png") repeat-x 0 0; image-rendering: pixelated;
 }
-
-/* frost creeping into panel corners (the cobweb spots) */
-html.xm .profile-toggle, html.xm .mode-toggle, html.xm .device-curve-panel { position: relative; }
-html.xm .profile-toggle::after, html.xm .mode-toggle::after, html.xm .device-curve-panel::after {
-  content: ""; position: absolute; width: 30px; height: 30px; pointer-events: none;
-  background: url("./assets/xmas/frost-corner.png") no-repeat 0 0 / 100% 100%; image-rendering: pixelated; opacity: .3;
-}
-html.xm .profile-toggle::after { top: 0; left: 0; }
-html.xm .mode-toggle::after { right: 0; bottom: 0; transform: rotate(180deg); }
-html.xm .device-curve-panel::after { top: 0; right: 0; transform: scaleX(-1); }
 
 /* FIRE: a puff of snow when a session starts, a gift when it ends */
 html.xm .controls { position: relative; }

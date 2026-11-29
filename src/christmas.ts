@@ -1,6 +1,6 @@
 /**
  * Christmas decorations (Neko's Santa hat, string lights, snow, the snowbank
- * with the snowman and reindeer, frost on the panels) only run from December
+ * with the snowman and reindeer) only run from December
  * 1st to the 26th. Nothing here touches the app's colors.
  *
  * `?christmas=1` / `?christmas=0` in the URL forces them on or off, for

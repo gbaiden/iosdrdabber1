@@ -510,10 +510,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("hw", halloween);
   }, [halloween]);
-  // Christmas decorations (Santa hat, lights, snow, snowbank scene, frost).
+  // Christmas decorations (Santa hat, lights, snow, snowbank scene).
   // Checked once per launch; December 1st to the 26th only.
   const [christmas] = useState(isChristmasSeason);
-  // html.xm turns on the CSS-only decorations (frost in the panel corners).
+  // html.xm turns on the CSS the decorations need (lights under the header,
+  // the snow puff and gift around FIRE).
   useEffect(() => {
     document.documentElement.classList.toggle("xm", christmas);
   }, [christmas]);
