@@ -2315,7 +2315,7 @@ html.ios .hspider { top: env(safe-area-inset-top, 0px); }
 /* =====================================================================
    Christmas (December 1st-26th): Neko in a Santa hat, warm pixel lights under
    the header, pixel snow, a snowbank along the bottom with a snowman and a
-   reindeer, a puff of snow off FIRE and a gift
+   reindeer, and a gift
    when a session ends. Pixel art, decoration only, no colors of the app
    change. html.xm is set by App; motion is off for reduced motion.
    ===================================================================== */
@@ -2365,16 +2365,9 @@ html.nav-hidden .xm-scene { display: none; }
   background: url("./assets/xmas/dusting.png") repeat-x 0 0; image-rendering: pixelated;
 }
 
-/* FIRE: a puff of snow when a session starts, a gift when it ends */
+/* FIRE: a gift pops out from behind it when a session ends */
 html.xm .controls { position: relative; }
 html.xm .fire-btn, html.xm .fire-btn-heating { position: relative; z-index: 1; }
-.fire-puff {
-  position: absolute; left: 50%; top: 0; width: 48px; height: 52px; margin-left: -24px; margin-top: -40px;
-  z-index: 2; pointer-events: none; image-rendering: pixelated;
-  background: url("./assets/xmas/puff-strip.png") no-repeat 0 0 / 240px 52px;
-  animation: xm-puff .6s steps(5) forwards;
-}
-@keyframes xm-puff { 0% { background-position: 0 0; opacity: 1; } 99% { opacity: 1; } 100% { background-position: -240px 0; opacity: 0; } }
 .fire-gift {
   position: absolute; left: 50%; top: 50%; z-index: 0; pointer-events: none; line-height: 0;
   animation: fire-gift 1.6s cubic-bezier(.3,.6,.4,1) forwards;
@@ -2390,7 +2383,7 @@ html.xm .fire-btn, html.xm .fire-btn-heating { position: relative; z-index: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .xm-bulb-on, .xm-bulb-glow { animation: none; }
-  .fire-puff, .fire-gift { display: none; }
+  .fire-gift { display: none; }
 }
 
 

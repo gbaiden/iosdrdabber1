@@ -22,7 +22,7 @@ import ChristmasSnow from "./components/ChristmasSnow";
 import ChristmasScene from "./components/ChristmasScene";
 import { isChristmasSeason } from "./christmas";
 import xmasTreeUrl from "./assets/xmas/tree.png";
-import xmasGiftUrl from "./assets/xmas/gift.png";
+import xmasGiftUrl from "./assets/xmas/gift.svg";
 import { openSupport } from "./services/bmc";
 import NumBox from "./components/NumBox";
 import { IconSettings, IconLight, IconStats, IconShare, IconDonate, IconBluetooth, IconPower, IconBroom, IconCheck, IconClose, IconInfo } from "./components/Icons";
@@ -514,18 +514,16 @@ export default function App() {
   // Checked once per launch; December 1st to the 26th only.
   const [christmas] = useState(isChristmasSeason);
   // html.xm turns on the CSS the decorations need (lights under the header,
-  // the snow puff and gift around FIRE).
+  // the gift that pops out from behind FIRE).
   useEffect(() => {
     document.documentElement.classList.toggle("xm", christmas);
   }, [christmas]);
   // A bat (Halloween) or a gift (Christmas) pops out from behind FIRE when a
-  // session ends; at Christmas a puff of snow comes off it when one starts.
+  // session ends.
   const [fireBat, setFireBat] = useState(0);
-  const [firePuff, setFirePuff] = useState(0);
   const wasHeating = useRef(false);
   useEffect(() => {
     if ((halloween || christmas) && wasHeating.current && !state.heating && state.connected) setFireBat(n => n + 1);
-    if (christmas && !wasHeating.current && state.heating && state.connected) setFirePuff(n => n + 1);
     wasHeating.current = state.heating;
   }, [halloween, christmas, state.heating, state.connected]);
   const [localShutoff, setLocalShutoff] = useState(0);
@@ -1628,7 +1626,6 @@ export default function App() {
               {fireBat > 0 && (christmas
                 ? <span key={fireBat} className="fire-gift" aria-hidden="true"><img src={xmasGiftUrl} alt="" width={14} height={15} draggable={false} /></span>
                 : <span key={fireBat} className="fire-bat" aria-hidden="true"><span>🦇</span></span>)}
-              {firePuff > 0 && <span key={`p${firePuff}`} className="fire-puff" aria-hidden="true" />}
               <div className="fire-ring-wrap">
               <FireRing heating={state.heating} countdown={state.countdown} />
               {state.heating ? (
