@@ -2344,7 +2344,15 @@ html.xm .device-bar { position: relative; }
 .xm-reindeer { right: 32px; }
 /* the bank is drawn after them, so their feet sit in the snow */
 .xm-scene .xm-bank { z-index: 1; }
-@media (max-width: 600px) { .xm-snowman, .xm-reindeer { display: none; } }
+/* Phones: both at 1x, Neko's own pixel size. The snowman stays left of the bar;
+   right of it is the hide-bar button, so the reindeer stands on top of that
+   button instead (ChristmasScene measures where it is). */
+@media (max-width: 600px) {
+  .xm-snowman { zoom: 1; left: 10px; bottom: 22px; }
+  .xm-reindeer { zoom: 1; }
+  .xm-reindeer-perch { position: fixed; right: auto; bottom: auto; }
+}
+@media (max-width: 359px) { .xm-snowman { display: none; } }
 html.nav-hidden .xm-scene { display: none; }
 
 /* a light dusting of snow on the nav bar for Neko to nap on */
