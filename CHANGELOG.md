@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2
+
+### New
+- Calm light mode.
+
+### Changed
+- The Halloween light themes stay on rigs with the December firmware (SW2-261202), next to the Christmas ones. The rig still runs them even though the official app dropped them.
+
+### Fixed
+- Android: the home screen name now matches the install screen, "Skrunk Switch Controller". It said "Dr Dabber Switch".
+
 ## 1.4.1
 
 ### New
@@ -16,8 +27,7 @@
 ### Changed
 - Social stats sync in the background when a rig connects and every few minutes after that, so your leaderboard stays current without opening Social.
 - Celsius shows to the nearest half degree, like the official app, and you can type a .5 for the target.
-- Rigs on older firmware see the Christmas themes with a note to update. The Halloween themes stay on the December firmware too.
-- Calm light mode.
+- Rigs on older firmware see the Christmas themes with a note to update. Rigs on the Halloween firmware keep the Halloween themes; the December firmware doesn't have them.
 
 ### Fixed
 - Clicking the arrow on the custom curve panel now opens and closes it.
