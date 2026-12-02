@@ -56,6 +56,9 @@ export function firmwareDate(rev: string | null | undefined): number | null {
 
 export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[]; minFirmware?: number; maxFirmware?: number }[] = [
   { value: 0x00, name: 'Stealth', category: 'stealth' },
+  // 0x01 'Calm' is in the official app's name list but not its picker. Test
+  // branch only; the colours are a placeholder, not sampled from anything.
+  { value: 0x01, name: 'Calm', category: 'theme', colors: ['#e5e7eb', '#9ca3af'] },
   { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
   { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
   { value: 0x04, name: 'Cyan', category: 'solid', color: '#06b6d4' },

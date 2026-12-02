@@ -30,8 +30,11 @@ export default function LightDrawer({ isConnected, firmware, lightMode, stealthF
   const usable = (m: typeof themes[number]) => lightModeUsable(m, fw);
   const locked = (m: typeof themes[number]) =>
     fw !== null && !!m.minFirmware && fw < m.minFirmware && !m.maxFirmware;
-  const shownThemes = themes.filter(m => usable(m) || locked(m));
-  const needsUpdate = shownThemes.some(locked);
+  // TEST BRANCH (all-lights-test): every mode the official app knows, with no
+  // firmware rules, to see what the rig actually accepts. Not for release.
+  void usable;
+  const shownThemes = themes;
+  const needsUpdate = false && shownThemes.some(locked);
 
   // Everything in here lives on the rig, so with none connected there is
   // nothing to show but how to get one.
@@ -87,7 +90,7 @@ export default function LightDrawer({ isConnected, firmware, lightMode, stealthF
         <p className="sheet-note">Update your rig's firmware in the Dr. Dabber app for the Christmas themes.</p>
       )}
       <div className="swatch-grid">
-        {shownThemes.map(mode => locked(mode) ? (
+        {shownThemes.map(mode => false && locked(mode) ? (
           <button key={mode.value} className="swatch swatch-locked" disabled
             title="Needs a firmware update">
             <span className="swatch-dot" style={{ background: `linear-gradient(135deg, ${mode.colors!.join(', ')})` }} />
