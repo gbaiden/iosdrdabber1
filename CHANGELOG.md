@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.4.1
+
+### New
+- Christmas decorations, December 1 to 26:
+  - string lights along the top, snow, and a snowbank with a snowman and a reindeer
+  - Neko in a Santa hat
+  - a gift that pops out of FIRE when a session ends
+- Support for the December rig firmware (SW2-261202):
+  - Celsius on the rig. The °F/°C switch now changes the rig too, so its screen and the app match.
+  - Quick adjust. While firing, − and + move the session 5°F at a time, up to 50°F either way, like the buttons on the rig. Presses on the rig show in the app too.
+  - The new Christmas light themes: Candy Cane, Deck The Halls, Poinsettia, Icicles, Sleigh Bells and Wintergreen.
+- Remote API: `quick_adjust` command, and `temp_offset` in the state.
+
+### Changed
+- Social stats sync in the background when a rig connects and every few minutes after that, so your leaderboard stays current without opening Social.
+- Celsius shows to the nearest half degree, like the official app, and you can type a .5 for the target.
+- Rigs on older firmware see the Christmas themes with a note to update. Rigs on the Halloween firmware keep the Halloween themes; the December firmware doesn't have them.
+
+### Fixed
+- Clicking the arrow on the custom curve panel now opens and closes it.
+- The app was sending the wrong Celsius value with profile temps and curve points. It didn't matter until the rig could show °C.
+
 ## 1.4.0
 
 ### New

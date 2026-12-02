@@ -1,3 +1,7 @@
-version: 1.4.0
-• A themed app icon that matches dark mode and Android themed icon packs, and a light icon with black whiskers so it stands out on a pale background
-• OBS overlays update the moment something changes instead of polling, so they're far lighter on the connection
+version: 1.4.1
+• Christmas decorations from December 1 to 26: lights, snow, a snowman and a reindeer, Neko in a Santa hat, and a gift from FIRE when a session ends
+• Support for the December rig firmware (SW2-261202): the °F/°C switch now changes the rig too, and while firing − and + move the session 5°F at a time (up to 50°F either way), like the buttons on the rig
+• The new Christmas light themes: Candy Cane, Deck The Halls, Poinsettia, Icicles, Sleigh Bells and Wintergreen. Rigs on older firmware see them with a note to update
+• Social stats sync in the background when a rig connects and every few minutes, so your leaderboard stays current without opening Social
+• Celsius shows to the nearest half degree, like the official app
+• Clicking the arrow on the custom curve panel now opens and closes it
