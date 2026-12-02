@@ -22,6 +22,7 @@
 export const ACTIONS: Record<string, { scope: "read" | "settings" | "fire"; doc: string }> = {
   start:            { scope: "fire",     doc: "Start heating the active profile. No-op if already heating." },
   add_time:         { scope: "fire",     doc: "Add 10 seconds to the running session, within the rig's limits." },
+  quick_adjust:     { scope: "fire",     doc: "args: {direction: up|down}. Shift the running session 5°F, up to ±50°F. Firmware SW2-261202 or newer." },
   stop:             { scope: "settings", doc: "Stop heating. Allowed with a settings key, so anything that can change settings can also turn the rig off." },
   set_profile:      { scope: "settings", doc: "args: {profile: 1-5}" },
   set_temperature:  { scope: "settings", doc: "args: {temp: 300-650 (°F), profile?: 1-5}. Refused mid-session or on Custom, like the +/- buttons." },
@@ -169,6 +170,7 @@ function checkArgs(action: string, a: Record<string, unknown>): string | null {
   const prof = () => int("profile", 1, 5, true);
   switch (action) {
     case "start": case "stop": case "add_time": return null;
+    case "quick_adjust": return a.direction === "up" || a.direction === "down" ? null : 'direction must be "up" or "down"';
     case "set_profile": return int("profile", 1, 5);
     case "set_temperature": return int("temp", 300, 650) ?? prof();
     case "set_hold_time": return int("seconds", 15, 90) ?? prof();

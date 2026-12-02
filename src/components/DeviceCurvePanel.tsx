@@ -3,6 +3,7 @@ import type { DeviceCurvePoint } from "../services";
 import { validateCurve } from "../services/profileCodec";
 import { selectAllProps } from "../inputHelpers";
 import { IconLock, IconUnlock, IconClose, IconChevron } from "./Icons";
+import { halfC } from "../services/rigUnits";
 
 const STORAGE_KEY = "switch2_device_curve";
 // Per-profile "lock curve shape" flags, as {"1": true, ...}. Device-local on
@@ -188,7 +189,8 @@ interface Props {
   useCelsius?: boolean;
 }
 
-function fToC(f: number): number { return Math.round((f - 32) * 5 / 9); }
+// °C shown to the nearest 0.5, the same as the official app; °F stays the truth.
+function fToC(f: number): number { return halfC(f); }
 function cToF(c: number): number { return Math.round(c * 9 / 5 + 32); }
 
 export const DeviceCurvePanel = memo(function DeviceCurvePanel({
@@ -670,7 +672,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
 
   const commitTemp = (i: number, val: string) => {
     setRawTemp(null);
-    const v = parseInt(val, 10);
+    const v = useCelsius ? parseFloat(val.replace(',', '.')) : parseInt(val, 10);
     if (isNaN(v)) return;
     const asF = useCelsius ? cToF(v) : v;
     if (locked) {
@@ -870,7 +872,7 @@ export const DeviceCurvePanel = memo(function DeviceCurvePanel({
                             commitTemp clamps to the device range and the
                             ramp-rate envelope regardless. */}
                         <input
-                          type="text" inputMode="numeric" pattern="[0-9]*"
+                          type="text" inputMode={useCelsius ? "decimal" : "numeric"} pattern={useCelsius ? "[0-9]*[.,]?[0-9]*" : "[0-9]*"}
                           disabled={disabled}
                           value={rawTemp ?? displayTemp(pt.tempF)}
                           {...selectAllProps}

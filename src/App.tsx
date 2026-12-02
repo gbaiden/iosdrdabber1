@@ -41,10 +41,15 @@ import {
 } from "./appSettings";
 import type { AppSettings } from "./appSettings";
 import { useRemoteControl } from "./remote/useRemoteControl";
+import { firmwareDate } from "./services/bluetooth";
+import { halfC, isDec2026, NUDGE_MAX_F } from "./services/rigUnits";
 import "./App.css";
 
+// °C is shown to the nearest 0.5, the same as the official app. °F stays the
+// source of truth (the rig stores whole °F), so this is display only and
+// works the same for every rig.
 function fToC(f: number): number {
-  return Math.round((f - 32) * 5 / 9);
+  return halfC(f);
 }
 
 /** Finished sessions before the one-time support popup is allowed to show. */
@@ -125,6 +130,8 @@ export default function App() {
     setBrightness,
     setLightMode,
     setAutoShutOff,
+    setRigUnit,
+    nudgeTemp,
     toggleHold,
     setHoldTime,
     setProfileTemperature,
@@ -536,6 +543,19 @@ export default function App() {
   }, [halloween, christmas, state.heating, state.connected]);
   const [localShutoff, setLocalShutoff] = useState(0);
 
+  // SW2-261202+ keeps the °F/°C setting on the rig itself (its own screen
+  // follows it), so the toggle follows the rig and changing it changes the
+  // rig. Older firmware: the toggle is app-only, as before.
+  const rigHasUnit = state.connected && isDec2026(firmwareDate(state.linkFirmware));
+  const rigUnitKnown = rigHasUnit && state.a9ReceivedCount > 0;
+  useEffect(() => {
+    if (rigUnitKnown) setUseCelsius(state.rigUnit === "C");
+  }, [rigUnitKnown, state.rigUnit]);
+  const chooseUnit = useCallback((celsius: boolean) => {
+    setUseCelsius(celsius);
+    if (rigHasUnit) setRigUnit(celsius ? "C" : "F");
+  }, [rigHasUnit, setRigUnit]);
+
   // Keep local target in sync when not editing or holding +/-
   useEffect(() => {
     if (!isTargetFocused.current && !isHoldingTemp.current && !tempHoldCooldown.current) {
@@ -616,7 +636,7 @@ export default function App() {
 
 
   const handleSetTempDirect = useCallback(async (val: string) => {
-    const v = parseInt(val);
+    const v = useCelsius ? parseFloat(val.replace(",", ".")) : parseInt(val);
     if (isNaN(v)) return;
     const inF = useCelsius ? Math.round((v * 9) / 5 + 32) : v;
     await setTemperature(Math.max(250, Math.min(650, inF)));
@@ -678,7 +698,7 @@ export default function App() {
     cancelTempHold();
     isHoldingTemp.current = true;
     // Seed from the value on screen, in the unit on screen.
-    const seed = parseInt(localTarget);
+    const seed = useCelsius ? parseFloat(localTarget) : parseInt(localTarget);
     tempHoldCur.current = isNaN(seed)
       ? (useCelsius ? fToC(state.targetTemp) : state.targetTemp)
       : seed;
@@ -1076,7 +1096,7 @@ export default function App() {
       setHoldTime: (s: number, p: number) => setHoldTime(s, p),
       updateHoldDuration,
       setCustomCurve, setProfileCustomCurve, setLightMode,
-      setBrightness, setHaptic, setAutoShutOff,
+      setBrightness, setHaptic, setAutoShutOff, nudgeTemp,
       setStealth: handleToggleStealthFire,
     },
   });
@@ -1219,9 +1239,22 @@ export default function App() {
   const activeMode = state.profileModes[state.profile] ?? state.heatMode;
   const isMode = (m: "steady" | "ascent" | "descent" | "hill" | "valley" | "custom") =>
     activeMode === ({ steady: 0xa1, ascent: 0xb1, descent: 0xc1, hill: 0xe1, valley: 0xd1, custom: 0xf1 }[m]);
-  // +/- hidden (space kept) in Custom, where the curve sets the temp, and
-  // while a session is running: changing the target mid-session upsets it.
-  const hideTempAdjust = isMode("custom") || state.heating;
+  // Idle: +/- change the profile's target, hidden (space kept) in Custom,
+  // where the curve sets the temp.
+  // Firing: SW2-261202+ has quick adjust, so +/- shift the running session
+  // 5 °F at a time (to ±50 °F, Custom included: the whole curve moves), the
+  // same as the official app and the rig's own buttons. Older firmware has no
+  // such thing, so they stay hidden while firing: changing the target
+  // mid-session upsets it.
+  const quickAdjust = state.heating && isDec2026(firmwareDate(state.linkFirmware));
+  const hideTempAdjust = state.heating ? !quickAdjust : isMode("custom");
+  const canNudgeDown = quickAdjust && !state.holdActive && state.tempOffset > -NUDGE_MAX_F;
+  const canNudgeUp = quickAdjust && !state.holdActive && state.tempOffset < NUDGE_MAX_F;
+  const offsetText = (() => {
+    if (!quickAdjust || !state.tempOffset) return "";
+    const v = useCelsius ? Math.round(state.tempOffset * 5 / 9 * 10) / 10 : state.tempOffset;
+    return `${v > 0 ? "+" : "\u2212"}${Math.abs(v)}°${useCelsius ? "C" : "F"}`;
+  })();
 
   return (
     <>
@@ -1527,8 +1560,8 @@ export default function App() {
             <div className="temp-row">
               <div className="temp">{isConnected ? formatTemp(state.temperature) : "--"}<span className="temp-unit">°{unitStr}</span></div>
               <div className="unit-toggle">
-                <button className={`unit-btn${!useCelsius ? " active" : ""}`} onClick={() => setUseCelsius(false)}>°F</button>
-                <button className={`unit-btn${useCelsius ? " active" : ""}`} onClick={() => setUseCelsius(true)}>°C</button>
+                <button className={`unit-btn${!useCelsius ? " active" : ""}`} onClick={() => chooseUnit(false)}>°F</button>
+                <button className={`unit-btn${useCelsius ? " active" : ""}`} onClick={() => chooseUnit(true)}>°C</button>
               </div>
             </div>
 
@@ -1539,18 +1572,18 @@ export default function App() {
               <button className={`temp-adjust-btn${hideTempAdjust ? " temp-adjust-placeholder" : ""}`}
                 aria-hidden={hideTempAdjust || undefined}
                 tabIndex={hideTempAdjust ? -1 : undefined}
-                aria-label="Lower target"
-                onPointerDown={() => { if (!state.heating) startTempHold(-1); }}
+                aria-label={quickAdjust ? "Lower this session 5°F" : "Lower target"}
+                onPointerDown={() => { if (!state.heating) startTempHold(-1); else if (canNudgeDown) nudgeTemp(-1); }}
                 onPointerUp={cancelTempHold}
                 onPointerLeave={cancelTempHold}
                 onPointerCancel={cancelTempHold}
-                disabled={!isConnected || hideTempAdjust}>{"\u2212"}</button>
+                disabled={!isConnected || hideTempAdjust || (state.heating && !canNudgeDown)}>{"\u2212"}</button>
               <label className="target-mid">
-              <span className="target-label">Target</span>
+              <span className="target-label">Target{offsetText && <span className="target-offset"> {offsetText}</span>}</span>
               <span className="target-val">
               {/* type=text, not number: WebKit won't select the contents of a
                   number input. Value is clamped in handleSetTempDirect. */}
-              <input type="text" inputMode="numeric" pattern="[0-9]*" className="target-input"
+              <input type="text" inputMode={useCelsius ? "decimal" : "numeric"} pattern={useCelsius ? "[0-9]*[.,]?[0-9]*" : "[0-9]*"} className={`target-input${localTarget.length > 3 ? " target-input-long" : ""}`}
                 value={localTarget} disabled={!isConnected}
                 {...selectAllProps}
                 onFocus={(e) => { isTargetFocused.current = true; selectOnFocus(e); }}
@@ -1564,12 +1597,12 @@ export default function App() {
               <button className={`temp-adjust-btn${hideTempAdjust ? " temp-adjust-placeholder" : ""}`}
                 aria-hidden={hideTempAdjust || undefined}
                 tabIndex={hideTempAdjust ? -1 : undefined}
-                aria-label="Raise target"
-                onPointerDown={() => { if (!state.heating) startTempHold(1); }}
+                aria-label={quickAdjust ? "Raise this session 5°F" : "Raise target"}
+                onPointerDown={() => { if (!state.heating) startTempHold(1); else if (canNudgeUp) nudgeTemp(1); }}
                 onPointerUp={cancelTempHold}
                 onPointerLeave={cancelTempHold}
                 onPointerCancel={cancelTempHold}
-                disabled={!isConnected || hideTempAdjust}>+</button>
+                disabled={!isConnected || hideTempAdjust || (state.heating && !canNudgeUp)}>+</button>
             </div>
 
 

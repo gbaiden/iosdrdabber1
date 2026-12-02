@@ -62,15 +62,17 @@ The Go advertises on `000055e4-...` but the actual GATT service is `55535343-...
 | Cmd | Len | Purpose | Packet |
 |-----|-----|---------|--------|
 | b1  | 0x09 | Time sync / stats refresh | `[b1, 09, year_hi, year_lo, month, day, hour, min, b1]` |
-| b3  | 0x08 | Set profile temp | `[b3, 08, profile, temp_hi, temp_lo, sync_hi, sync_lo, b3]` |
+| b3  | 0x08 | Set profile temp | `[b3, 08, profile, F_hi, F_lo, C_hi, C_lo, b3]` |
 | b5  | 0x05 | Set heat mode | `[b5, 05, profile, mode, b5]` |
 | b7  | 0x06 | Set hold time | `[b7, 06, profile, sec_hi, sec_lo, b7]` |
-| b9  | 0x14 | Fire/stop/add-time + all settings | `[b9, 14, 00, profile, 00, 01, lightMode, 01, autoShutOff, 0f, heat(0xaa\|0x00), haptic(0xaa\|0x00), addTime(0x01\|0x00), brightness, 00, 00, 00, 00, 00, b9]` |
+| b9  | 0x14 | Fire/stop/add-time + all settings | `[b9, 14, 00, profile, 00, 01, lightMode, 01, autoShutOff, unit(0x0f\|0x0c), heat(0xaa\|0x00), haptic(0xaa\|0x00), extendCount, brightness, offset, 00, 00, 00, 00, b9]` |
 | ba  | 0x13 | Custom curve points 1-3 | `[ba, 13, profile, pt1(5bytes), pt2(5bytes), pt3(5bytes), ba]` |
 | bb  | 0x13 | Custom curve points 4-6 | `[bb, 13, profile, pt4(5bytes), pt5(5bytes), pt6(5bytes), bb]` |
 | c6  | 0x04 | Cleaning assist | `[c6, 04, 0xaa\|0x00, c6]` |
 
-Each curve point = 5 bytes: `[F_hi, F_lo, 0x00, C_deg, timeSecs]`.
+Each curve point = 5 bytes: `[F_hi, F_lo, C_hi, C_lo, timeSecs]`. °C is
+`floor((F - 32) * 5 / 9)`, 16-bit, the same as the official app (see "°C next to
+°F" below).
 
 `timeSecs` is an **absolute position on the session clock**, not a segment
 duration — point 1 sits at 0 and each later point means "be at this temp when
@@ -94,28 +96,34 @@ Index  Byte     Purpose
 6      lightMode  see LIGHT_MODES
 7      0x01     padding
 8      autoShutOff minutes
-9      0x0f     padding
+9      unit     0x0f=°F, 0x0c=°C (the rig's display unit, SW2-261202+;
+                 older firmware: always 0x0f)
 10     heat     0xaa=heating, 0x00=stopped
 11     haptic   0xaa=on, 0x00=off
-12     addTime  0x01=+10s, 0x00=no
+12     extend   +10s presses this session (0-9)
 13     brightness 0-100
-14-18  0x00     padding
+14     offset   quick adjust, signed °F, the TOTAL not the change
+                 (+5=05, -5=fb, -10=f6). SW2-261202+ only; 0 otherwise.
+                 The official app's stop packet still carries it.
+15-18  0x00     padding
 19     0xb9     footer
 ```
 
-### Sync Byte in b3
+### °C next to °F (b3/a3 and curve points)
 
-The device expects a "sync" temp for certain firmware versions.
-```
-sync = temp >= 496 ? temp - 256 : temp - 196
-```
-This maps the 250-650 range into a small offset from a base value. Only used by the device internally — the main temp bytes are authoritative.
+What used to be called the b3 "sync" bytes are the same temp in °C, 16-bit,
+floored: 524 F -> 273, 525 F -> 273, 460 F -> 237 (captured off the official
+app on SW2-261202). The old formula here (`temp >= 496 ? temp - 256 : temp -
+196`) wrote wrong °C (525 F stored as 269). `celsiusOfF()` in
+`services/rigUnits.ts` is the one place it's worked out, for every firmware.
+°F stays the source of truth; the app shows °C to the nearest 0.5, like the
+official app (display only, so every rig gets it).
 
 ### Sending Curve Points (ba/bb)
 
 Flow: `b5(0xf1)` → 100ms delay → `ba` → 100ms delay → `bb`.
 
-Both ba and bb use 5 bytes per point. Unused slots are zero-filled. Celsius byte will overflow above ~536°F (282°C) but device reads temp from Fahrenheit bytes only.
+Both ba and bb use 5 bytes per point. Unused slots are zero-filled.
 
 ### Notifications
 
@@ -123,7 +131,7 @@ All notifications echo from device. Format: `[cmd, len, ...payload..., cmd]`.
 
 | Cmd | Len  | Trigger | Payload |
 |-----|------|---------|---------|
-| a9  | 17-19 | Periodic status (every ~1s while heating) | `[a9, len, ?, profile, ?, ?, lightMode, ?, autoShutOff, mode, temp_hi, temp_lo, ?, countdown, haptic, ?, battery, ?, brightness(opt)]` |
+| a9  | 17-19 | Periodic status (every ~1s while heating) | `[a9, len, offset, profile, ?, ?, lightMode, heat, autoShutOff, mode, temp_hi, temp_lo, unit, countdown, haptic, extend, battery, charging, brightness(opt)]` |
 | a2  | 19   | Stats (on connect + after heat ends) | `[a2, 12, ?, favTemp_hi, favTemp_lo, ?, ?, totalCycles_hi, totalCycles_lo, mostInDay_hi, mostInDay_lo, chargeCycles_hi, chargeCycles_lo, favProfile, ?, ?, ?, favHold, a2]` |
 | a2  | 11   | Total time | `[a2, 09, sec24, sec16, sec8, sec0, ?, ?, ?, a2]` |
 | a3  | 5    | Profile temp echo (5 packets on connect) | `[a3, 03, profile, temp_hi, temp_lo]` |
@@ -168,7 +176,11 @@ No CRC on individual packets. The device validates packet well-formedness by che
 - **Auto-connect requires Chrome flags**: `chrome://flags/#enable-web-bluetooth-new-permissions-backend` + `chrome://flags/#enable-experimental-web-platform-features`. Without these, `navigator.bluetooth.getDevices()` returns nothing.
 - **`_scanning` flag**: `startBackgroundScan()` now checks `autoconnect` localStorage before setting `_scanning = true`. If the flag gets stuck at `true` (e.g., from an early return), toggle auto-connect OFF→ON to reset it.
 - **Switch Go UUID probe**: Confirmed via `switch-go-uuid-test.html` standalone page. The Go advertises `000055e4-...` but uses `55535343-...` service + `49535343-...` chars. Does NOT expose the advertised UUID as a real GATT service. Device explorer page still at project root for future re-testing.
-- **Celsius byte overflow**: The C byte in curve points overflows above ~536°F (282°C), but the device reads temp from Fahrenheit bytes only, so this is cosmetic. The codec still writes it correctly.
+- **SW2-261202 (Dec 2026) firmware**, gated on `isDec2026()` (`services/rigUnits.ts`); an older rig, or one whose firmware hasn't been read yet, gets exactly the old packets:
+  - a9 byte 12 is the rig's unit; with 0x0c the live temp (bytes 10-11) is whole °C, converted to °F for state. The °F/°C toggle follows the rig and writes b9 byte 9. Older firmware: the toggle is app-only.
+  - Quick adjust: a9 byte 2 is the session's offset (signed °F, also changed by the rig's own buttons, reset to 0 when the session ends). The -/+ beside Target shift the running session 5 °F (to ±50) via b9 byte 14 (`nudgeTemp()`); a session always starts at 0. Older firmware: -/+ stay hidden while firing. Remote API: `quick_adjust`.
+  - Lights: Christmas themes (0x12, 0x13, 0x22-0x25); the Halloween ones (0x1d-0x21) are gone. `maxFirmware` on a LIGHT_MODES entry hides it from that firmware on; `lightModeUsable()` is the check. Older rigs see Christmas locked with an update note.
+  - Full capture: project doc `claude/firmware-261202-capture.md`.
 - **Write queue**: All commands serialize through `writeQueue` — be careful not to skip it for bulk writes.
 - **Hold protection**: 3s guard after hold entry ignores notification-driven hold exit (the entry sequence does stop→mode→temp→start, which could prematurely cancel hold).
 - **Desktop app (Tauri)**: there is no separate desktop BLE service. `src-tauri/src/ble.rs` (btleplug) exposes commands shaped like the Capacitor BluetoothLe plugin, `ble-tauri.ts` wraps them as a BleClient, and `services/index.ts` loads `bluetooth-capacitor.ts` when it sees `window.__TAURI_INTERNALS__`. Scans report live advertisements only (btleplug's `peripherals()` also lists devices seen earlier that may be off, so it is never used to decide the rig is there). Built by `.github/workflows/desktop.yml`, unsigned.

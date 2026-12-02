@@ -1465,6 +1465,10 @@ button.conn-chip:disabled { opacity: 0.5; cursor: not-allowed; }
   color: var(--text); font: 700 22px/1.1 var(--mono); text-align: right; font-variant-numeric: tabular-nums;
 }
 .target-temp .target-input:focus { outline: none; background: var(--surface-2); border: 0; }
+/* °C shows to the nearest 0.5 ("273.5"), two characters more than °F. */
+.target-temp .target-input.target-input-long { width: 5.2ch; }
+/* Quick adjust offset beside TARGET while firing ("+5°F"). */
+.target-temp .target-offset { color: var(--text); letter-spacing: 0; text-transform: none; }
 .target-temp .target-unit { font: 700 22px/1.1 var(--mono); color: var(--muted); opacity: 1; }
 
 .ls-bottom .countdown {
@@ -2639,6 +2643,9 @@ label.set-row { cursor: pointer; }
 .swatch.active { background: var(--surface-2); color: var(--text); font-weight: 600; }
 .swatch.active .swatch-dot, .swatch:hover .swatch-dot { box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 5px transparent; }
 .swatch.active .swatch-dot { box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 5px var(--text); }
+/* A theme this rig needs a firmware update for: shown, not pickable. */
+.swatch.swatch-locked { opacity: .4; cursor: not-allowed; }
+.swatch.swatch-locked:hover { background: transparent; color: var(--muted); }
 
 /* ---------- stats ---------- */
 .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 6px; }

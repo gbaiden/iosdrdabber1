@@ -2,6 +2,7 @@ import { numberToUUID, numbersToDataView } from "@capacitor-community/bluetooth-
 // The Capacitor plugin on the phones, src-tauri's native BLE on desktop.
 import { BleClient } from "./ble-client";
 import type { DeviceCurvePoint, DeviceStats } from "./bluetooth";
+import { DEC2026_FIRMWARE, isDec2026, UNIT_C, UNIT_F, celsiusOfF, fahrenheitOfC, toSigned8, fromSigned8, NUDGE_STEP_F, NUDGE_MAX_F } from "./rigUnits";
 import { keepAliveConnected, keepAliveLooking, keepAliveStop, keepAliveWaiting } from "./keepAlive";
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
@@ -53,7 +54,7 @@ export function firmwareDate(rev: string | null | undefined): number | null {
   return m ? Number(m[0]) : null;
 }
 
-export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[]; minFirmware?: number }[] = [
+export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[]; minFirmware?: number; maxFirmware?: number }[] = [
   { value: 0x00, name: 'Stealth', category: 'stealth' },
   { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
   { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
@@ -63,14 +64,24 @@ export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | '
   { value: 0x07, name: 'Orange', category: 'solid', color: '#f97316' },
   { value: 0x08, name: 'Red', category: 'solid', color: '#ef4444' },
   { value: 0x09, name: 'Pink', category: 'solid', color: '#ec4899' },
+  // Christmas themes, added in SW2-261202 (IDs read back off the rig, colors
+  // sampled from drdabber.app). Shown locked, with an update note, on older
+  // firmware.
+  { value: 0x12, name: 'Candy Cane', category: 'theme', colors: ['#f9d0d3', '#fffafb', '#f08691', '#e1181e', '#e8484b'], minFirmware: DEC2026_FIRMWARE },
+  { value: 0x13, name: 'Deck The Halls', category: 'theme', colors: ['#f9d005', '#04e600', '#7b9085', '#dd161b', '#0055c5'], minFirmware: DEC2026_FIRMWARE },
+  { value: 0x22, name: 'Poinsettia', category: 'theme', colors: ['#2f9f45', '#fff9fa', '#6b6a36', '#fafefc', '#ae3c27'], minFirmware: DEC2026_FIRMWARE },
+  { value: 0x23, name: 'Icicles', category: 'theme', colors: ['#0056ff', '#f9ffff', '#008fff', '#fafbff', '#00d1ff'], minFirmware: DEC2026_FIRMWARE },
+  { value: 0x24, name: 'Sleigh Bells', category: 'theme', colors: ['#fa925b', '#feaa61', '#f05e43', '#e0151c', '#e8372b'], minFirmware: DEC2026_FIRMWARE },
+  { value: 0x25, name: 'Wintergreen', category: 'theme', colors: ['#36d07a', '#05c253', '#7fe2ad', '#fbfefc', '#c7f2da'], minFirmware: DEC2026_FIRMWARE },
   // Halloween themes, added in the fall 2026 firmware (IDs and colors read off
   // drdabber.app with a Switch 2). Older firmware doesn't have them, so they
-  // only show for a rig reporting HALLOWEEN_FIRMWARE or newer.
-  { value: 0x1d, name: 'Candy Corn', category: 'theme', colors: ['#f89d2a', '#fff2d2', '#ffe91d', '#f69e2a', '#fff5ed'], minFirmware: HALLOWEEN_FIRMWARE },
-  { value: 0x1e, name: 'Redrum', category: 'theme', colors: ['#200704', '#e61510', '#e4c2c0', '#231c1c', '#e40300'], minFirmware: HALLOWEEN_FIRMWARE },
-  { value: 0x1f, name: 'Skull & Bones', category: 'theme', colors: ['#222222', '#c1c1c1', '#1c1c1c', '#b8b8b8', '#090909'], minFirmware: HALLOWEEN_FIRMWARE },
-  { value: 0x20, name: 'Witches Brew', category: 'theme', colors: ['#0f041f', '#028a1f', '#5c0dc9', '#0f051b', '#01ba20'], minFirmware: HALLOWEEN_FIRMWARE },
-  { value: 0x21, name: 'Jack-O-Lantern', category: 'theme', colors: ['#231400', '#e44a01', '#fb7601', '#231400', '#e34101'], minFirmware: HALLOWEEN_FIRMWARE },
+  // only show for a rig reporting HALLOWEEN_FIRMWARE or newer. SW2-261202
+  // dropped them (the official app no longer lists them), so not from there on.
+  { value: 0x1d, name: 'Candy Corn', category: 'theme', colors: ['#f89d2a', '#fff2d2', '#ffe91d', '#f69e2a', '#fff5ed'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
+  { value: 0x1e, name: 'Redrum', category: 'theme', colors: ['#200704', '#e61510', '#e4c2c0', '#231c1c', '#e40300'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
+  { value: 0x1f, name: 'Skull & Bones', category: 'theme', colors: ['#222222', '#c1c1c1', '#1c1c1c', '#b8b8b8', '#090909'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
+  { value: 0x20, name: 'Witches Brew', category: 'theme', colors: ['#0f041f', '#028a1f', '#5c0dc9', '#0f051b', '#01ba20'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
+  { value: 0x21, name: 'Jack-O-Lantern', category: 'theme', colors: ['#231400', '#e44a01', '#fb7601', '#231400', '#e34101'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
   { value: 0x0a, name: 'Cali Sunset', category: 'theme', colors: ['#eab308', '#f97316', '#ec4899'] },
   { value: 0x0b, name: 'Purple Haze', category: 'theme', colors: ['#a855f7', '#ec4899'] },
   { value: 0x0c, name: 'Northern Lights', category: 'theme', colors: ['#3b82f6', '#22c55e', '#a855f7', '#06b6d4'] },
@@ -117,6 +128,8 @@ export interface DeviceState {
   sessionMaxReached: boolean;
   maxExtensions: number;
   postConnectSyncing: boolean;
+  rigUnit: 'F' | 'C'; // SW2-261202+: the rig's display unit (a9 byte 12); 'F' on older rigs
+  tempOffset: number;    // SW2-261202+: quick adjust offset in °F for the running session (a9 byte 2)
   // ---- this connection only -------------------------------------------
   // Everything below is wiped the moment a connection starts or drops, so
   // nothing read from one rig can ever be mistaken for the next one's. The
@@ -157,6 +170,8 @@ export const initialState: DeviceState = {
   sessionMaxReached: false,
   maxExtensions: 0,
   postConnectSyncing: false,
+  rigUnit: 'F',
+  tempOffset: 0,
   connectionId: 0,
   linkSerial: null,
   linkName: null,
@@ -187,6 +202,8 @@ class CapacitorBluetoothService {
       linkName: name?.trim() || null,
       linkA3: 0,
       linkFirmware: null,
+      rigUnit: 'F',
+      tempOffset: 0,
       stats: null,
     });
   }
@@ -695,7 +712,17 @@ class CapacitorBluetoothService {
       const isHeating = data[7] === 0xaa;
       const autoShutOff = settingsEcho ? this.state.autoShutOff : data[8];
       const a9Mode = data.length >= 10 ? data[9] : 0;
-      const temperature = (data[10] << 8) | data[11];
+      // SW2-261202+: byte 12 is the rig's unit, and the live temp comes in
+      // whole °C when it's 0x0c; byte 2 is the quick adjust offset (signed °F).
+      // Older firmware: read exactly as before.
+      const fwDate = firmwareDate(this.state.linkFirmware);
+      const newFw = isDec2026(fwDate);
+      const rawTemp = (data[10] << 8) | data[11];
+      const tempInC = data[12] === UNIT_C && (fwDate === null || newFw);
+      const temperature = tempInC && rawTemp > 0 ? fahrenheitOfC(rawTemp) : rawTemp;
+      const rigUnit: 'F' | 'C' = !newFw ? 'F' : settingsEcho ? this.state.rigUnit : (data[12] === UNIT_C ? 'C' : 'F');
+      const recentNudge = (Date.now() - this._lastNudgeAt) < this.NUDGE_ECHO_MS;
+      const tempOffset = !newFw ? 0 : recentNudge ? this.state.tempOffset : toSigned8(data[2]);
       const countdown = data[13];
       const haptic = settingsEcho ? this.state.haptic : data[14] === 0xaa;
       const sessionExtend = data.length >= 16 ? data[15] : this.state.sessionExtend;
@@ -727,6 +754,8 @@ class CapacitorBluetoothService {
         charging,
         brightness,
         sessionExtend,
+        rigUnit,
+        tempOffset,
         connected: true,
         a9ReceivedCount,
       };
@@ -1019,6 +1048,9 @@ class CapacitorBluetoothService {
 
   /** How long after we change a setting an a9 still reporting the old value is ignored. */
   private readonly SETTINGS_ECHO_MS = 1500;
+  // A quick adjust press: a9 may still echo the old offset for a moment.
+  private readonly NUDGE_ECHO_MS = 1500;
+  private _lastNudgeAt = 0;
   private _lastSettingsAt = 0;
 
   /**
@@ -1040,7 +1072,7 @@ class CapacitorBluetoothService {
   }
 
   /** The only way a b9 goes out. Waits for real settings, never guesses. */
-  private async writeB9(heat: boolean, extendCount: number, over: { profile?: number; brightness?: number } = {}): Promise<boolean> {
+  private async writeB9(heat: boolean, extendCount: number, over: { profile?: number; brightness?: number; offset?: number } = {}): Promise<boolean> {
     if (!(await this.settingsReady())) return false;
     return this.write(this.buildB9(heat, extendCount, over));
   }
@@ -1055,12 +1087,16 @@ class CapacitorBluetoothService {
    * something (stealth fire's brightness on connect) wrote before the first
    * a9 arrived. Callers go through writeB9(), which waits for that a9.
    */
-  private buildB9(heat: boolean, extendCount: number, over: { profile?: number; brightness?: number } = {}): number[] {
+  private buildB9(heat: boolean, extendCount: number, over: { profile?: number; brightness?: number; offset?: number } = {}): number[] {
     const lightMode   = this.state.lightMode;
     const brightness  = over.brightness ?? this.state.brightness;
     const haptic      = this.state.haptic;
     const autoShutOff = this.state.autoShutOff;
     const ec = Math.max(0, Math.min(9, extendCount || 0));
+    // SW2-261202+ only: byte 9 is the rig's unit (older firmware: always F,
+    // as before), byte 14 the quick adjust offset (older firmware: 0).
+    const newFw = isDec2026(firmwareDate(this.state.linkFirmware));
+    const offset = Math.max(-NUDGE_MAX_F, Math.min(NUDGE_MAX_F, over.offset ?? (this.state.heating ? this.state.tempOffset : 0)));
     return [
       0xb9, 0x14, 0x00,
       over.profile ?? (this.state.profile || 1),
@@ -1068,12 +1104,13 @@ class CapacitorBluetoothService {
       lightMode,
       0x01,
       autoShutOff,
-      0x0f,
+      newFw && this.state.rigUnit === 'C' ? UNIT_C : UNIT_F,
       heat ? 0xaa : 0x00,
       haptic ? 0xaa : 0x00,
       ec,
       brightness,
-      0x00, 0x00, 0x00, 0x00, 0x00,
+      newFw ? fromSigned8(offset) : 0x00,
+      0x00, 0x00, 0x00, 0x00,
       0xb9,
     ];
   }
@@ -1112,7 +1149,7 @@ class CapacitorBluetoothService {
   private writeTempPacket(tempF: number, profile?: number): Promise<boolean> {
     const p = profile ?? this.state.profile ?? 1;
     const clamped = Math.max(250, Math.min(650, tempF));
-    const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
+    const sync = celsiusOfF(clamped); // the rig stores °C next to °F
     return this.write([
       0xb3, 0x08, p,
       (clamped >> 8) & 0xff, clamped & 0xff,
@@ -1171,8 +1208,8 @@ class CapacitorBluetoothService {
     const mkPt = (pt: DeviceCurvePoint): number[] => {
       const f = Math.max(250, Math.min(650, pt.tempF));
       const t = Math.max(0, Math.min(90, pt.timeSecs));
-      const c = Math.round((f - 32) * 5 / 9);
-      return [(f >> 8) & 0xff, f & 0xff, 0x00, c, t];
+      const c = celsiusOfF(f);
+      return [(f >> 8) & 0xff, f & 0xff, (c >> 8) & 0xff, c & 0xff, t];
     };
     const zero = [0, 0, 0, 0, 0];
     const get = (i: number): number[] => i < active.length ? mkPt(active[i]) : zero;
@@ -1198,8 +1235,8 @@ class CapacitorBluetoothService {
     const mkPt = (pt: DeviceCurvePoint): number[] => {
       const f = Math.max(250, Math.min(650, pt.tempF));
       const t = Math.max(0, Math.min(90, pt.timeSecs));
-      const c = Math.round((f - 32) * 5 / 9);
-      return [(f >> 8) & 0xff, f & 0xff, 0x00, c, t];
+      const c = celsiusOfF(f);
+      return [(f >> 8) & 0xff, f & 0xff, (c >> 8) & 0xff, c & 0xff, t];
     };
     const zero = [0, 0, 0, 0, 0];
     const get = (i: number): number[] => i < active.length ? mkPt(active[i]) : zero;
@@ -1216,17 +1253,18 @@ class CapacitorBluetoothService {
     const startHold = this.state.holdTime || 0;
     const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
     const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend, sessionMaxReached: this.state.sessionMaxReached, maxExtensions: this.state.maxExtensions };
-    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
-    const ok = await this.writeB9(true, 0);
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt, tempOffset: 0 });
+    const ok = await this.writeB9(true, 0, { offset: 0 });
     if (!ok) this.updateState(prevState);
     return ok;
   }
 
   async stopHeat(): Promise<boolean> {
     this._lastStopAt = Date.now();
+    const prevOffset = this.state.tempOffset; // the stop carries it, like the official app's
     const prevState = { heating: this.state.heating, countdown: this.state.countdown, sessionExtend: this.state.sessionExtend };
     this.updateState({ heating: false, countdown: 0, sessionExtend: 0 });
-    const ok = await this.writeB9(false, 0);
+    const ok = await this.writeB9(false, 0, { offset: prevOffset });
     if (!ok) this.updateState(prevState);
     return ok;
   }
@@ -1251,9 +1289,9 @@ class CapacitorBluetoothService {
     this._lastStartAt = Date.now();
     const startHold = this.state.holdTime || 0;
     const maxExt = Math.max(0, Math.floor((90 - startHold) / 10));
-    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt });
+    this.updateState({ heating: true, countdown: startHold, sessionExtend: 0, sessionMaxReached: false, maxExtensions: maxExt, tempOffset: 0 });
     // Full brightness for this one packet only; the shown brightness is untouched.
-    return this.writeB9(true, 0, { brightness: 100 });
+    return this.writeB9(true, 0, { brightness: 100, offset: 0 });
   }
 
   setStealthMode(enabled: boolean): void {
@@ -1279,7 +1317,8 @@ class CapacitorBluetoothService {
       await delay(200);
       await this.writeTempPacket(lockTemp, profile);
       await delay(200);
-      await this.writeB9(true, 0);
+      this.updateState({ tempOffset: 0 });
+      await this.writeB9(true, 0, { offset: 0 });
     } else {
       this.holdEnteredAt = 0;
       this._holdActive = false;
@@ -1314,6 +1353,32 @@ class CapacitorBluetoothService {
     return this.writeB9(this.state.heating, this.state.sessionExtend);
   }
 
+  /** SW2-261202+: the rig's own display unit (b9 byte 9). Older rigs: no-op. */
+  async setRigUnit(unit: 'F' | 'C'): Promise<boolean> {
+    if (!isDec2026(firmwareDate(this.state.linkFirmware))) return false;
+    this._lastSettingsAt = Date.now();
+    this.updateState({ rigUnit: unit });
+    return this.writeB9(this.state.heating, this.state.sessionExtend);
+  }
+
+  /**
+   * SW2-261202+ quick adjust: shift the running session 5 °F up or down, to
+   * ±50 °F. b9 byte 14 carries the TOTAL offset, not the change, the same as
+   * the official app. Refused (false) on older firmware, when not heating,
+   * during hold, or past the limit.
+   */
+  async nudgeTemp(dir: 1 | -1): Promise<boolean> {
+    if (!isDec2026(firmwareDate(this.state.linkFirmware)) || !this.state.heating || this._holdActive) return false;
+    const prev = this.state.tempOffset;
+    const next = prev + dir * NUDGE_STEP_F;
+    if (Math.abs(next) > NUDGE_MAX_F) return false;
+    this._lastNudgeAt = Date.now();
+    this.updateState({ tempOffset: next });
+    const ok = await this.writeB9(true, this.state.sessionExtend, { offset: next });
+    if (!ok) this.updateState({ tempOffset: prev });
+    return ok;
+  }
+
   async setAutoShutOff(mins: number): Promise<boolean> {
     this._lastSettingsAt = Date.now();
     this.updateState({ autoShutOff: mins });
@@ -1341,7 +1406,7 @@ class CapacitorBluetoothService {
     this.updateState(updates);
     try { localStorage.setItem(PROFILE_TEMPS_KEY, JSON.stringify(profileTemps)); } catch (_) {}
 
-    const sync = clamped >= 496 ? clamped - 256 : clamped - 196;
+    const sync = celsiusOfF(clamped); // the rig stores °C next to °F
 
     return this.write([
       0xb3, 0x08, profile,

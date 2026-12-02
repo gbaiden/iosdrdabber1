@@ -31,6 +31,8 @@ interface IBluetoothService {
   setBrightness(val: number): Promise<boolean>;
   setLightMode(val: number): Promise<boolean>;
   setAutoShutOff(mins: number): Promise<boolean>;
+  setRigUnit(unit: 'F' | 'C'): Promise<boolean>;
+  nudgeTemp(dir: 1 | -1): Promise<boolean>;
   toggleHold(): Promise<void>;
   stealthFire(): Promise<boolean>;
   setStealthMode(enabled: boolean): void;
@@ -146,6 +148,8 @@ class BluetoothServiceProxy implements IBluetoothService {
   async setBrightness(val: number) { return this.service.setBrightness(val); }
   async setLightMode(val: number) { return this.service.setLightMode(val); }
   async setAutoShutOff(mins: number) { return this.service.setAutoShutOff(mins); }
+  async setRigUnit(unit: 'F' | 'C') { return this.service.setRigUnit(unit); }
+  async nudgeTemp(dir: 1 | -1) { return this.service.nudgeTemp(dir); }
   async toggleHold() { return this.service.toggleHold(); }
   async stealthFire() { return this.service.stealthFire(); }
   setStealthMode(enabled: boolean) { return this.service.setStealthMode(enabled); }

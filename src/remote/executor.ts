@@ -12,7 +12,8 @@
  * React or Bluetooth.
  */
 import type { DeviceState, DeviceCurvePoint } from "../services/bluetooth";
-import { LIGHT_MODES, HEAT_MODE_NAMES, firmwareDate } from "../services/bluetooth";
+import { LIGHT_MODES, HEAT_MODE_NAMES, firmwareDate, lightModeUsable } from "../services/bluetooth";
+import { isDec2026, NUDGE_STEP_F, NUDGE_MAX_F } from "../services/rigUnits";
 
 export interface RemoteActions {
   startHeat(): Promise<unknown>;
@@ -33,6 +34,8 @@ export interface RemoteActions {
   setBrightness(v: number): Promise<unknown>;
   setHaptic(on: boolean): Promise<unknown>;
   setAutoShutOff(m: number): Promise<unknown>;
+  /** SW2-261202+ quick adjust: the -/+ buttons while firing. */
+  nudgeTemp(dir: 1 | -1): Promise<boolean>;
   setStealth(on: boolean): void;
 }
 
@@ -126,6 +129,9 @@ export function snapshot(
     heating: s.heating,
     countdown: s.heating ? s.countdown : 0,
     can_add_time: canAdd,
+    // Quick adjust (SW2-261202+): how far this session is shifted, in °F.
+    // null on firmware without it.
+    temp_offset: isDec2026(firmwareDate(s.linkFirmware)) ? (s.heating ? s.tempOffset : 0) : null,
     battery: s.battery,
     charging: s.charging,
     profile: s.profile,
@@ -151,9 +157,8 @@ export async function runRemote(action: string, rawArgs: unknown, ctx: RemoteCon
   if (ctx.cleaning()) no("Cleaning assist is running.");
 
   // Nothing that changes what the heater is aiming for runs mid-session, for
-  // any profile. Stricter than the app on purpose: the buttons already hide
-  // +/- while firing, but a script can't see that and shouldn't get to try.
-  // Stop, +10, lights and the other settings still work.
+  // any profile, apart from quick_adjust (the -/+ buttons while firing, on
+  // firmware that has it). Stop, +10, lights and the other settings still work.
   if (s.heating && HEAT_LOCKED.has(action)) {
     no("The rig is firing. Temps, modes, curves, hold time and profile are locked until the session ends.");
   }
@@ -180,6 +185,18 @@ export async function runRemote(action: string, rawArgs: unknown, ctx: RemoteCon
       if (s.sessionMaxReached || s.sessionExtend >= s.maxExtensions) no("This session is already at the most time the rig allows.");
       if (s.countdown > 80) no("+10 is available once 80 seconds or less are left.");
       await A.addTime();
+      return done();
+    }
+    // ---- -/+ while firing: quick adjust, SW2-261202+ only ---------------------
+    case "quick_adjust": {
+      const dir = (a.direction === "up" ? 1 : a.direction === "down" ? -1 : no('direction must be "up" or "down"')) as 1 | -1;
+      if (!s.heating) no("Not heating. Quick adjust only works mid-session; use set_temperature otherwise.");
+      if (!isDec2026(firmwareDate(s.linkFirmware))) no("This rig's firmware doesn't have quick adjust. Update it in the Dr. Dabber app.");
+      if (s.holdActive) no("Quick adjust is off while hold is on.");
+      if (Math.abs(s.tempOffset + dir * NUDGE_STEP_F) > NUDGE_MAX_F) {
+        no(`This session is already ${dir > 0 ? "+" : "-"}${NUDGE_MAX_F}°F, the most the rig allows.`);
+      }
+      if (!(await A.nudgeTemp(dir))) no("The rig didn't take it.");
       return done();
     }
     // ---- profile tabs -----------------------------------------------------
@@ -234,7 +251,7 @@ export async function runRemote(action: string, rawArgs: unknown, ctx: RemoteCon
     // ---- light drawer -----------------------------------------------------
     case "set_light_mode": {
       const fw = firmwareDate(s.linkFirmware);
-      const usable = LIGHT_MODES.filter((m) => !m.minFirmware || (fw !== null && fw >= m.minFirmware));
+      const usable = LIGHT_MODES.filter((m) => lightModeUsable(m, fw));
       const want = a.mode;
       const hit = typeof want === "number"
         ? usable.find((m) => m.value === want)
@@ -274,6 +291,7 @@ export function describe(action: string, a: Record<string, unknown>): string {
     case "start": return "started a session";
     case "stop": return "stopped the session";
     case "add_time": return "added 10s";
+    case "quick_adjust": return `turned the session ${a.direction === "down" ? "down" : "up"} 5°F`;
     case "set_profile": return `switched to profile ${a.profile}`;
     case "set_temperature": return `set ${a.profile ? `profile ${a.profile} ` : ""}to ${a.temp}°F`;
     case "set_mode": return `set mode to ${a.mode}`;

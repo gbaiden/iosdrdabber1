@@ -127,6 +127,8 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin-top:8px}
       <div class="row">
         <button class="fire" data-cmd="start">Start</button>
         <button data-cmd="add_time">+10s</button>
+        <button data-cmd="quick_adjust" data-args='{"direction":"down"}'>&minus;5&deg;F</button>
+        <button data-cmd="quick_adjust" data-args='{"direction":"up"}'>+5&deg;F</button>
         <button class="stop" data-cmd="stop">Stop</button>
       </div>
       <p class="hint">Start and +10 need a Settings + Fire key. Stop works with Settings too. There's a 5s gap between starts.</p>
@@ -407,7 +409,8 @@ function showState(d) {
   $("#sBatt").textContent = s.battery == null ? "–" : s.battery + "%" + (s.charging ? " ⚡" : "");
   $("#sLine").textContent = [`profile ${s.profile}`, s.mode, `light ${s.light_mode}`,
     s.stealth ? "stealth on" : `brightness ${s.brightness}%`, `haptics ${s.haptic ? "on" : "off"}`,
-    `auto off ${s.auto_off}m`, s.heating ? (s.can_add_time ? "+10 available" : "+10 not available") : null].filter(Boolean).join(" · ");
+    `auto off ${s.auto_off}m`, s.heating ? (s.can_add_time ? "+10 available" : "+10 not available") : null,
+    s.heating && s.temp_offset ? `adjusted ${s.temp_offset > 0 ? "+" : ""}${s.temp_offset}°F` : null].filter(Boolean).join(" · ");
   const tb = $("#profTable tbody"); tb.innerHTML = "";
   for (let p=1;p<=5;p++) {
     const pr = (s.profiles || {})[p] || {};

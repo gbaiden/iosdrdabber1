@@ -1,4 +1,4 @@
-import { LIGHT_MODES, firmwareDate } from "../services/bluetooth";
+import { LIGHT_MODES, firmwareDate, lightModeUsable } from "../services/bluetooth";
 import NumBox from "./NumBox";
 
 interface Props {
@@ -18,12 +18,20 @@ interface Props {
 export default function LightDrawer({ isConnected, firmware, lightMode, stealthFireEnabled, localBrightness, onBrightnessSlide, onBrightnessChange, onToggleStealth, onSetLightMode }: Props) {
   const shown = stealthFireEnabled ? 0 : localBrightness;
 
-  // Themes that need newer firmware only show once the rig has reported a
-  // version at least that new. Unknown version: hidden, not guessed.
+  // Themes tied to a firmware only show once the rig has reported a version
+  // in their range. Unknown version: hidden, not guessed.
+  //   SW2-261202+         Christmas themes; the Halloween ones are gone
+  //   SW2-260929..261202  Halloween themes, Christmas shown locked + update note
+  //   older               Christmas shown locked + update note (no Halloween)
+  // "Locked" is only for themes that newer firmware adds and keeps, so a
+  // theme a later firmware dropped (Halloween) is never dangled at anyone.
   const fw = firmwareDate(firmware);
   const themes = LIGHT_MODES.filter(m => m.category === 'theme');
-  const available = themes.filter(m => !m.minFirmware || (fw !== null && fw >= m.minFirmware));
-  const needsUpdate = fw !== null && available.length < themes.length;
+  const usable = (m: typeof themes[number]) => lightModeUsable(m, fw);
+  const locked = (m: typeof themes[number]) =>
+    fw !== null && !!m.minFirmware && fw < m.minFirmware && !m.maxFirmware;
+  const shownThemes = themes.filter(m => usable(m) || locked(m));
+  const needsUpdate = shownThemes.some(locked);
 
   // Everything in here lives on the rig, so with none connected there is
   // nothing to show but how to get one.
@@ -76,10 +84,16 @@ export default function LightDrawer({ isConnected, firmware, lightMode, stealthF
 
       <div className="set-group-label">Themes</div>
       {needsUpdate && (
-        <p className="sheet-note">Update your rig's firmware in the Dr. Dabber app for the Halloween themes.</p>
+        <p className="sheet-note">Update your rig's firmware in the Dr. Dabber app for the Christmas themes.</p>
       )}
       <div className="swatch-grid">
-        {available.map(mode => (
+        {shownThemes.map(mode => locked(mode) ? (
+          <button key={mode.value} className="swatch swatch-locked" disabled
+            title="Needs a firmware update">
+            <span className="swatch-dot" style={{ background: `linear-gradient(135deg, ${mode.colors!.join(', ')})` }} />
+            <span className="swatch-name">{mode.name}</span>
+          </button>
+        ) : (
           <button key={mode.value}
             className={`swatch${lightMode === mode.value ? ' active' : ''}`}
             aria-pressed={lightMode === mode.value}

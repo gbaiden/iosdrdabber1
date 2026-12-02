@@ -103,6 +103,14 @@ export function useDevice() {
     await bluetoothService.setAutoShutOff(mins);
   }, []);
 
+  const setRigUnit = useCallback(async (unit: 'F' | 'C'): Promise<boolean> => {
+    return bluetoothService.setRigUnit(unit);
+  }, []);
+
+  const nudgeTemp = useCallback(async (dir: 1 | -1): Promise<boolean> => {
+    return bluetoothService.nudgeTemp(dir);
+  }, []);
+
   const toggleHold = useCallback(async () => {
     await bluetoothService.toggleHold();
   }, []);
@@ -161,6 +169,8 @@ export function useDevice() {
     setBrightness,
     setLightMode,
     setAutoShutOff,
+    setRigUnit,
+    nudgeTemp,
     toggleHold,
     setHoldTime,
     stealthFire,

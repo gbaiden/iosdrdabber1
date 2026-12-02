@@ -4,6 +4,7 @@ import { encodeProfiles, decodeProfiles, validateCurve } from "../services/profi
 import type { DecodedProfile, CurvePoint } from "../services/profileCodec";
 import { selectAllProps } from "../inputHelpers";
 import Dialog from "./Dialog";
+import { halfC } from "../services/rigUnits";
 
 interface Props {
   isOpen: boolean;
@@ -24,7 +25,7 @@ const MODE_NAMES: Record<number, string> = {
 };
 
 function fToC(f: number): number {
-  return Math.round((f - 32) * 5 / 9);
+  return halfC(f);
 }
 
 function curveSummary(curve: CurvePoint[] | undefined, celsius?: boolean): string {

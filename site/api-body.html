@@ -82,6 +82,7 @@ obs-temp-graph.html?local=1</pre>
     "heating": true,
     "countdown": 24,
     "can_add_time": true,
+    "temp_offset": 0,
     "battery": 81,
     "charging": false,
     "profile": 1,
@@ -125,6 +126,7 @@ obs-temp-graph.html?local=1</pre>
   <tr><th>Action</th><th>Args</th><th>Key</th><th>Refused when</th></tr>
   <tr><td><code>start</code></td><td></td><td>Fire</td><td>Already heating just returns <code>already: true</code>.</td></tr>
   <tr><td><code>add_time</code></td><td></td><td>Fire</td><td>Not heating, more than 80s left, or the session can't go any longer.</td></tr>
+  <tr><td><code>quick_adjust</code></td><td><code>direction</code> up or down</td><td>Fire</td><td>Not heating, the rig's firmware is older than SW2-261202, hold is on, or the session is already 50°F up or down.</td></tr>
   <tr><td><code>stop</code></td><td></td><td>Settings</td><td>Not heating just returns <code>already: true</code>.</td></tr>
   <tr><td><code>set_profile</code></td><td><code>profile</code> 1 to 5</td><td>Settings</td><td>Firing.</td></tr>
   <tr><td><code>set_temperature</code></td><td><code>temp</code> 300 to 650, profile?</td><td>Settings</td><td>Firing, or the profile is on Custom.</td></tr>
@@ -141,7 +143,7 @@ obs-temp-graph.html?local=1</pre>
 
 <p><strong>Modes:</strong> <code>steady</code>, <code>ascent</code>, <code>descent</code>, <code>valley</code>, <code>hill</code>, <code>custom</code>.</p>
 
-<p><strong>Lights:</strong> Stealth, Purple, Blue, Cyan, Green, Yellow, Orange, Red, Pink, Cali Sunset, Purple Haze, Northern Lights, Vegas Nights, Blue Dream, Strawberry Cough, Florida Groves, Lime Light, Blue Cheese, Golden Goat, Grape Ape, Miami Vice, Purple Urkle. Rigs on the fall 2026 firmware also have Candy Corn, Redrum, Skull &amp; Bones, Witches Brew and Jack-O-Lantern. Capitals and spaces don't matter, so <code>grape ape</code> works.</p>
+<p><strong>Lights:</strong> Stealth, Purple, Blue, Cyan, Green, Yellow, Orange, Red, Pink, Cali Sunset, Purple Haze, Northern Lights, Vegas Nights, Blue Dream, Strawberry Cough, Florida Groves, Lime Light, Blue Cheese, Golden Goat, Grape Ape, Miami Vice, Purple Urkle. Rigs on the fall 2026 firmware (SW2-260929) also have Candy Corn, Redrum, Skull &amp; Bones, Witches Brew and Jack-O-Lantern. Rigs on the December 2026 firmware (SW2-261202) have Candy Cane, Deck The Halls, Poinsettia, Icicles, Sleigh Bells and Wintergreen instead. Capitals and spaces don't matter, so <code>grape ape</code> works.</p>
 
 <p><strong>Curves</strong> are 2 to 6 points, each a temp and a time:</p>
 <pre>{"action": "set_curve", "args": {"points": [

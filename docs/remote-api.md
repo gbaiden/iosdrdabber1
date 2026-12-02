@@ -141,6 +141,7 @@ tight poll loop will. That throttle is deliberate:
 |--------|-----|------|-----------------------------------|
 | `start` | fire | | already heating returns `already: true` |
 | `add_time` | fire | | not heating, more than 80s left, or session at max |
+| `quick_adjust` | fire | `direction` up/down | not heating, firmware older than SW2-261202, hold on, or already ±50 °F |
 | `stop` | settings | | not heating returns `already: true` |
 | `set_profile` | settings | `profile` 1-5 | mid-session |
 | `set_temperature` | settings | `temp` 300-650 °F, `profile`? | mid-session, or that profile is on Custom |
@@ -155,7 +156,11 @@ tight poll loop will. That throttle is deliberate:
 
 **While the rig is firing, `set_temperature`, `set_mode`, `set_curve`,
 `set_hold_time` and `set_profile` are all refused, for every profile.** Only
-`stop`, `add_time`, lights, haptics, auto off and stealth work mid-session.
+`stop`, `add_time`, `quick_adjust`, lights, haptics, auto off and stealth work
+mid-session. `quick_adjust` is the app's -/+ while firing: each call shifts the
+running session 5 °F (the whole profile, Custom curves included), up to ±50 °F,
+and the rig drops it when the session ends. State has `temp_offset` (°F, `null`
+on firmware without quick adjust).
 These rules are identical on Local and Cloud.
 
 Every command also needs the rig connected and done loading, and is refused
