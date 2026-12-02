@@ -60,8 +60,16 @@ const AUTO_CONNECT_FLAGS = [
 ];
 
 /** Set by the Social overlay on opt in or sign in, removed on sign out. */
+// Social counts as on when the flag is set OR there's a saved Social login.
+// The flag only gets set on opt-in and recovery-code restore, so someone who
+// was already signed in could have the login without it, and their stats then
+// never synced in the background. Sign-out clears both, so a login without the
+// flag is never a deliberate "off".
 function readSocialEnabled(): boolean {
-  try { return localStorage.getItem('switch2_social_enabled') === '1'; } catch { return false; }
+  try {
+    return localStorage.getItem('switch2_social_enabled') === '1'
+      || localStorage.getItem('switch2_social_auth') !== null;
+  } catch { return false; }
 }
 
 /**
@@ -766,11 +774,7 @@ export default function App() {
   // getState() rather than closing over `state` — otherwise the effect would
   // tear down and rebuild its interval on every temperature tick.
   useEffect(() => {
-    let enabled = false;
-    try {
-      enabled = localStorage.getItem('switch2_social_enabled') === '1';
-    } catch { /* private mode */ }
-    if (!enabled || !isConnected) return;
+    if (!readSocialEnabled() || !isConnected) return;
 
     let cancelled = false;
 

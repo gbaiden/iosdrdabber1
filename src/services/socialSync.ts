@@ -64,6 +64,12 @@ function readLastPayload(type: string): string | null {
   try { return localStorage.getItem(payloadKey(type)); } catch { return null; }
 }
 
+/** Cycle count from the last uploaded payload, 0 if there isn't one. */
+function lastCycles(last: string | null): number {
+  if (!last) return 0;
+  try { return Number(JSON.parse(last).cycles) || 0; } catch { return 0; }
+}
+
 function readLastSync(type: string): number {
   try { return Number(localStorage.getItem(syncKey(type))) || 0; } catch { return 0; }
 }
@@ -156,7 +162,12 @@ export async function syncDevice(
     // Profiles can go up before the stats packets land. When the stats then
     // arrive, send them straight away instead of sitting out the floor.
     const statsJustArrived = Boolean(s) && last !== null && last.includes('"statsReady":false');
-    if (!statsJustArrived && Date.now() - readLastSync(rig) < MIN_INTERVAL_MS) {
+    // A finished session is a real change, not chatter: the rig sends new
+    // totals right after heat ends, and plenty of people turn it off within
+    // five minutes, which used to leave that session off the leaderboard
+    // until some later connect. One write per session is nothing.
+    const newSession = Boolean(s) && s!.totalHeatingCycles > lastCycles(last);
+    if (!statsJustArrived && !newSession && Date.now() - readLastSync(rig) < MIN_INTERVAL_MS) {
       return { synced: false, reason: "too-soon" };
     }
   }

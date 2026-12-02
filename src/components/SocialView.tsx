@@ -81,6 +81,9 @@ export default function SocialView({
         const id = await getIdentity();
         if (cancelled) return;
         if (id) {
+          // Signed in already: make sure the flag says so too, so the
+          // background sync runs for accounts that predate it.
+          try { localStorage.setItem(ENABLED_KEY, "1"); } catch { /* private mode */ }
           setIdentity(id);
           setScreen("signedIn");
         }
