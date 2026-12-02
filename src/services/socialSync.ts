@@ -64,10 +64,13 @@ function readLastPayload(type: string): string | null {
   try { return localStorage.getItem(payloadKey(type)); } catch { return null; }
 }
 
-/** Cycle count from the last uploaded payload, 0 if there isn't one. */
-function lastCycles(last: string | null): number {
-  if (!last) return 0;
-  try { return Number(JSON.parse(last).cycles) || 0; } catch { return 0; }
+/** Session count and total time from the last uploaded payload, 0 if there isn't one. */
+function lastCounters(last: string | null): { cycles: number; secs: number } {
+  if (!last) return { cycles: 0, secs: 0 };
+  try {
+    const p = JSON.parse(last);
+    return { cycles: Number(p.cycles) || 0, secs: Number(p.secs) || 0 };
+  } catch { return { cycles: 0, secs: 0 }; }
 }
 
 function readLastSync(type: string): number {
@@ -165,8 +168,11 @@ export async function syncDevice(
     // A finished session is a real change, not chatter: the rig sends new
     // totals right after heat ends, and plenty of people turn it off within
     // five minutes, which used to leave that session off the leaderboard
-    // until some later connect. One write per session is nothing.
-    const newSession = Boolean(s) && s!.totalHeatingCycles > lastCycles(last);
+    // until some later connect. The session count and the total time arrive
+    // as two separate packets, so either one going up counts; otherwise the
+    // time would sit out the floor behind the count. Two writes a session.
+    const prev = lastCounters(last);
+    const newSession = Boolean(s) && (s!.totalHeatingCycles > prev.cycles || s!.totalTimeSeconds > prev.secs);
     if (!statsJustArrived && !newSession && Date.now() - readLastSync(rig) < MIN_INTERVAL_MS) {
       return { synced: false, reason: "too-soon" };
     }
