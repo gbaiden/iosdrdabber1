@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">Skrunk Switch Controller</string>
-    <string name="title_activity_main">Dr Dabber Switch</string>
+    <string name="title_activity_main">Skrunk Switch Controller</string>
     <string name="package_name">com.skrunk.dabber</string>
     <string name="custom_url_scheme">com.skrunk.dabber</string>
 </resources>
