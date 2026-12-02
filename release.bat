@@ -52,6 +52,8 @@ echo    [1]  Full release      web + APK + latest.json  (patch bump)
 echo    [2]  Full release      same, but MINOR bump  (1.2.5 -^> 1.3.0)
 echo    [3]  Web only          testing\ build + latest.json, no APK
 echo    [4]  Dry run           show every change, write NOTHING
+echo    [5]  APK only          rebuild the APK at the current version,
+echo                           no bump, latest.json untouched
 echo.
 echo    [Q]  Quit
 echo.
@@ -61,10 +63,14 @@ set /p "choice=   Pick an option: "
 REM Parentheses are required here. Written as `if ... set X & goto run`,
 REM cmd.exe treats the `&` as a statement separator OUTSIDE the if, so the
 REM goto would fire on every option and always run the first choice.
+set "SCRIPT=scripts\release.mjs"
 if /i "%choice%"=="1" ( set "ARGS=" & goto run )
 if /i "%choice%"=="2" ( set "ARGS=--minor" & goto run )
 if /i "%choice%"=="3" ( set "ARGS=--skip-apk" & goto run )
 if /i "%choice%"=="4" ( set "ARGS=--dry-run" & goto run )
+REM Same debug APK a full release builds, named for the current version and
+REM copied to "android test\" + dist-updates\apks\. Nothing is bumped.
+if /i "%choice%"=="5" ( set "SCRIPT=scripts\build-capacitor.mjs" & set "ARGS=" & goto run )
 if /i "%choice%"=="q" exit /b 0
 if "%choice%"=="" goto menu
 
@@ -76,7 +82,7 @@ goto menu
 :run
 cls
 echo.
-node "scripts\release.mjs" %ARGS%
+node "%SCRIPT%" %ARGS%
 set "RESULT=%errorlevel%"
 
 echo.
