@@ -1252,7 +1252,9 @@ export default function App() {
   const canNudgeUp = quickAdjust && !state.holdActive && state.tempOffset < NUDGE_MAX_F;
   const offsetText = (() => {
     if (!quickAdjust || !state.tempOffset) return "";
-    const v = useCelsius ? Math.round(state.tempOffset * 5 / 9 * 10) / 10 : state.tempOffset;
+    // In °C the official app shows each 5 °F step to the nearest 0.5 °C:
+    // +3, +5.5, +8.5, +11, +14, +16.5 ... and the same going down.
+    const v = useCelsius ? Math.round(state.tempOffset * 5 / 9 * 2) / 2 : state.tempOffset;
     return `${v > 0 ? "+" : "\u2212"}${Math.abs(v)}°${useCelsius ? "C" : "F"}`;
   })();
 
