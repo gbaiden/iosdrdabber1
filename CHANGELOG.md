@@ -16,7 +16,8 @@
 ### Changed
 - Social stats sync in the background when a rig connects and every few minutes after that, so your leaderboard stays current without opening Social.
 - Celsius shows to the nearest half degree, like the official app, and you can type a .5 for the target.
-- Rigs on older firmware see the Christmas themes with a note to update. Rigs on the Halloween firmware keep the Halloween themes; the December firmware doesn't have them.
+- Rigs on older firmware see the Christmas themes with a note to update. The Halloween themes stay on the December firmware too.
+- Calm light mode.
 
 ### Fixed
 - Clicking the arrow on the custom curve panel now opens and closes it.

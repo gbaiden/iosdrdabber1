@@ -1,4 +1,5 @@
 import { LIGHT_MODES, firmwareDate, lightModeUsable } from "../services/bluetooth";
+import { DEC2026_FIRMWARE } from "../services/rigUnits";
 import NumBox from "./NumBox";
 
 interface Props {
@@ -20,16 +21,16 @@ export default function LightDrawer({ isConnected, firmware, lightMode, stealthF
 
   // Themes tied to a firmware only show once the rig has reported a version
   // in their range. Unknown version: hidden, not guessed.
-  //   SW2-261202+         Christmas themes; the Halloween ones are gone
+  //   SW2-261202+         Christmas and Halloween themes
   //   SW2-260929..261202  Halloween themes, Christmas shown locked + update note
   //   older               Christmas shown locked + update note (no Halloween)
-  // "Locked" is only for themes that newer firmware adds and keeps, so a
-  // theme a later firmware dropped (Halloween) is never dangled at anyone.
+  // Only the Christmas themes are ever shown locked: a rig that's behind gets
+  // pointed at the newest update, not at Halloween.
   const fw = firmwareDate(firmware);
   const themes = LIGHT_MODES.filter(m => m.category === 'theme');
   const usable = (m: typeof themes[number]) => lightModeUsable(m, fw);
   const locked = (m: typeof themes[number]) =>
-    fw !== null && !!m.minFirmware && fw < m.minFirmware && !m.maxFirmware;
+    fw !== null && m.minFirmware === DEC2026_FIRMWARE && fw < m.minFirmware;
   const shownThemes = themes.filter(m => usable(m) || locked(m));
   const needsUpdate = shownThemes.some(locked);
 

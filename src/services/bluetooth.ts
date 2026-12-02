@@ -55,6 +55,9 @@ export function firmwareDate(rev: string | null | undefined): number | null {
 
 export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | 'solid' | 'theme'; color?: string; colors?: string[]; minFirmware?: number; maxFirmware?: number }[] = [
   { value: 0x00, name: 'Stealth', category: 'stealth' },
+  // 0x01: in the official app's name list but not its picker. The colours
+  // are a placeholder, not sampled from the rig.
+  { value: 0x01, name: 'Calm', category: 'theme', colors: ['#e5e7eb', '#9ca3af'] },
   { value: 0x02, name: 'Purple', category: 'solid', color: '#a855f7' },
   { value: 0x03, name: 'Blue', category: 'solid', color: '#3b82f6' },
   { value: 0x04, name: 'Cyan', category: 'solid', color: '#06b6d4' },
@@ -74,13 +77,14 @@ export const LIGHT_MODES: { value: number; name: string; category: 'stealth' | '
   { value: 0x25, name: 'Wintergreen', category: 'theme', colors: ['#36d07a', '#05c253', '#7fe2ad', '#fbfefc', '#c7f2da'], minFirmware: DEC2026_FIRMWARE },
   // Halloween themes, added in the fall 2026 firmware (IDs and colors read off
   // drdabber.app with a Switch 2). Older firmware doesn't have them, so they
-  // only show for a rig reporting HALLOWEEN_FIRMWARE or newer. SW2-261202
-  // dropped them (the official app no longer lists them), so not from there on.
-  { value: 0x1d, name: 'Candy Corn', category: 'theme', colors: ['#f89d2a', '#fff2d2', '#ffe91d', '#f69e2a', '#fff5ed'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
-  { value: 0x1e, name: 'Redrum', category: 'theme', colors: ['#200704', '#e61510', '#e4c2c0', '#231c1c', '#e40300'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
-  { value: 0x1f, name: 'Skull & Bones', category: 'theme', colors: ['#222222', '#c1c1c1', '#1c1c1c', '#b8b8b8', '#090909'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
-  { value: 0x20, name: 'Witches Brew', category: 'theme', colors: ['#0f041f', '#028a1f', '#5c0dc9', '#0f051b', '#01ba20'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
-  { value: 0x21, name: 'Jack-O-Lantern', category: 'theme', colors: ['#231400', '#e44a01', '#fb7601', '#231400', '#e34101'], minFirmware: HALLOWEEN_FIRMWARE, maxFirmware: DEC2026_FIRMWARE },
+  // only show for a rig reporting HALLOWEEN_FIRMWARE or newer. The official
+  // app dropped them from its picker on SW2-261202, but the rig still runs
+  // them, so they stay.
+  { value: 0x1d, name: 'Candy Corn', category: 'theme', colors: ['#f89d2a', '#fff2d2', '#ffe91d', '#f69e2a', '#fff5ed'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x1e, name: 'Redrum', category: 'theme', colors: ['#200704', '#e61510', '#e4c2c0', '#231c1c', '#e40300'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x1f, name: 'Skull & Bones', category: 'theme', colors: ['#222222', '#c1c1c1', '#1c1c1c', '#b8b8b8', '#090909'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x20, name: 'Witches Brew', category: 'theme', colors: ['#0f041f', '#028a1f', '#5c0dc9', '#0f051b', '#01ba20'], minFirmware: HALLOWEEN_FIRMWARE },
+  { value: 0x21, name: 'Jack-O-Lantern', category: 'theme', colors: ['#231400', '#e44a01', '#fb7601', '#231400', '#e34101'], minFirmware: HALLOWEEN_FIRMWARE },
   { value: 0x0a, name: 'Cali Sunset', category: 'theme', colors: ['#eab308', '#f97316', '#ec4899'] },
   { value: 0x0b, name: 'Purple Haze', category: 'theme', colors: ['#a855f7', '#ec4899'] },
   { value: 0x0c, name: 'Northern Lights', category: 'theme', colors: ['#3b82f6', '#22c55e', '#a855f7', '#06b6d4'] },
