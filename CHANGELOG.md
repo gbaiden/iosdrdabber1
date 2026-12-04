@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.3
+
+### New
+- Remote API: `added_time` in the state, the seconds +10 has added to the session (10 a press, 0 when not firing).
+- The OBS cat and profile card overlays show the quick adjust and the added time.
+
+### Fixed
+- Android: the top of the app no longer sits under the clock and battery, and the bottom bar no longer sits under the gesture bar.
+
 ## 1.4.2
 
 ### New

@@ -1,4 +1,3 @@
-version: 1.4.2
-• New Calm light mode
-• The Halloween light themes stay on rigs with the December firmware, next to the Christmas ones
-• The home screen name now matches the install screen: Skrunk Switch Controller
+version: 1.4.3
+• The top of the app no longer sits under the clock and battery, and the bottom bar no longer sits under the gesture bar
+• Remote API: added_time in the state, the seconds +10 has added to the session
