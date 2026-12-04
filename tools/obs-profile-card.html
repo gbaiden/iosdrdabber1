@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rig Profile Card</title>
+<!--
+  Profile card for OBS, for Skrunk's Dr Dabber Switch Controller.
+
+  OBS: add a Browser Source, untick "Local file", and paste this as the URL
+  (fix the path to wherever this file is, and use your own key):
+
+    file:///C:/Users/owl65/Documents/drdabber%20app/tools/obs-profile-card.html?key=skr_yourkey
+
+  Width 460, height 170 is a good start. A Read only key is all it needs.
+
+  Options, added to the URL with &:
+    side=right     line it up for the right side of the screen (default left)
+    unit=c         show °C instead of °F
+    local=1        read the desktop app on 127.0.0.1 instead of the cloud
+    demo=1         fake rig that switches profiles, no key needed
+
+  Dark panel that sits flush in the corner of the source, colour bar on the
+  outside edge. Profile changes swap in place. It slides off through the
+  outside edge while the rig is disconnected, and back in when it returns.
+
+  While firing, the quick adjust from the -/+ shows after the temp (+5°,
+  -10° ...) and time added with +10 after the hold (+10s, +20s ...).
+-->
+<style>
+  :root {
+    --text: #f2f3f7;
+    --muted: rgba(242, 243, 247, 0.62);
+    --accent: #a855f7;
+    --fire: #fb923c;
+  }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body {
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    display: flex; align-items: flex-end;
+    padding: 0; box-sizing: border-box;
+  }
+  body.right { justify-content: flex-end; }
+
+  .card {
+    position: relative; display: flex; gap: 14px; align-items: stretch;
+    padding: 12px 22px 12px 16px;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.55);
+    transition: transform 0.5s cubic-bezier(.2,.8,.2,1);
+    /* left side: bar on the outside edge, then the graph, then the text
+       sitting right-aligned toward the middle of the screen */
+    text-align: right;
+  }
+  /* right side: mirrored, bar still on the outside edge, text left-aligned */
+  body.right .card { flex-direction: row-reverse; padding: 12px 16px 12px 22px; text-align: left; }
+
+  /* no rig: slide off through the outside edge */
+  body.gone .card { transform: translateX(calc(-100% - 40px)); }
+  body.right.gone .card { transform: translateX(calc(100% + 40px)); }
+
+  /* Panel: dark, slightly see-through, tinted with the profile colour so it
+     still belongs to the scene. Sits flush in the corner of the source, so
+     snapping the source to the canvas corner lines it up exactly. */
+  .card::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    /* only the corner facing into the scene is rounded; the edges against
+       the frame are square so nothing shows through */
+    border-radius: 0 14px 14px 0;
+    background:
+      linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 70%),
+      rgba(12, 12, 18, 0.78);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    transition: background 0.5s ease;
+  }
+  body.right .card::before {
+    border-radius: 14px 0 0 14px;
+    background:
+      linear-gradient(270deg, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 70%),
+      rgba(12, 12, 18, 0.78);
+  }
+
+  .bar {
+    width: 4px; border-radius: 4px; background: var(--accent);
+    box-shadow: 0 0 14px var(--accent);
+    transition: background 0.5s ease, box-shadow 0.5s ease;
+  }
+  body.heating .bar { animation: glow 1.4s ease-in-out infinite; }
+  @keyframes glow { 50% { box-shadow: 0 0 26px var(--accent), 0 0 6px var(--fire); } }
+
+  .body { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 10px; flex-direction: row-reverse; }
+  body.right .top { flex-direction: row; }
+  .num {
+    font-size: 13px; font-weight: 800; letter-spacing: 0.08em;
+    color: var(--accent); text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    transition: color 0.5s ease;
+  }
+  .name {
+    font-size: 26px; font-weight: 800; letter-spacing: -0.01em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px;
+  }
+  .meta { display: flex; gap: 14px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; flex-direction: row-reverse; }
+  body.right .meta { flex-direction: row; }
+  .meta b { color: var(--text); font-weight: 700; }
+  .meta > span { white-space: nowrap; }
+  .meta .adj { color: var(--fire); font-style: normal; font-weight: 700; }
+
+  .dots { display: flex; gap: 6px; margin-top: 4px; justify-content: flex-end; }
+  body.right .dots { justify-content: flex-start; }
+  .dots i {
+    width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.22);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    transition: background 0.4s ease, transform 0.4s ease;
+  }
+  .dots i.on { background: var(--accent); transform: scale(1.35); box-shadow: 0 0 8px var(--accent); }
+
+  canvas { width: 130px; height: 70px; align-self: center; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); }
+
+
+  .note { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 12px; font-size: 14px; color: var(--muted); text-shadow: 0 1px 3px rgba(0,0,0,0.9); }
+  .note.show { display: flex; }
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="bar"></div>
+    <canvas id="c" width="260" height="140"></canvas>
+    <div class="body">
+      <div class="top">
+        <span class="num" id="num">P1</span>
+        <span class="name" id="name">Profile 1</span>
+      </div>
+      <div class="meta">
+        <span id="temp"></span>
+        <span id="mode"></span>
+        <span id="hold"></span>
+      </div>
+      <div class="dots" id="dots"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+  <div class="note" id="note"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0"></script>
+<script>
+// ------------------------------------------------------------------ config
+// Same read path as obs-temp-graph.html: database reads, not edge calls.
+const DB = "https://rvhzqvhigfseqgtpkmhl.supabase.co";
+const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2aHpxdmhpZ2ZzZXFndHBrbWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTU2NzYsImV4cCI6MjEwNDk5MTY3Nn0.2ti9pkZ48gkbDnFranV0R6Kjb8tD90VD4rCMwperqdc";
+const KEY_IN_FILE = "";   // or paste your key here instead of using ?key=
+
+const q = new URLSearchParams(location.search);
+const KEY = (q.get("key") || KEY_IN_FILE).trim();
+const LOCAL = q.get("local") === "1";
+const LOCAL_PORT = Number(q.get("port")) || 8787;
+const CELSIUS = (q.get("unit") || "").toLowerCase() === "c";
+const DEMO = q.get("demo") === "1";
+const POLL_MS = 1000;
+if ((q.get("side") || "").toLowerCase() === "right") document.body.classList.add("right");
+
+// Same colours as the app (src/profileColors.ts).
+const COLORS = { 1: "#a855f7", 2: "#3b82f6", 3: "#06b6d4", 4: "#f97316", 5: "#ffffff" };
+const MODE_LABEL = { steady: "Steady", ascent: "Ascent", descent: "Descent", hill: "Hill", valley: "Valley", custom: "Custom" };
+
+const $ = (id) => document.getElementById(id);
+const deg = (f) => CELSIUS ? Math.round((f - 32) * 5 / 9) + "°C" : Math.round(f) + "°F";
+// Quick adjust, written like the app: °F as is, °C to the nearest 0.5.
+function offsetText(f) {
+  if (!f) return "";
+  const v = CELSIUS ? Math.round(f * 5 / 9 * 2) / 2 : f;
+  return (v > 0 ? "+" : "\u2212") + Math.abs(v) + "°";
+}
+let lastData = 0;
+
+// ------------------------------------------------------------- shapes
+// Same as the app and the temp graph: built-in modes move 1°F/s over the hold.
+function shapeOf(p) {
+  if (!p || p.temp == null) return null;
+  const T = p.temp, H = Math.max(1, p.hold_time || 30), half = Math.round(H / 2);
+  switch (p.mode) {
+    case "custom":
+      if (p.curve && p.curve.length) return p.curve.map(c => [c.time, c.temp]).sort((a, b) => a[0] - b[0]);
+      return [[0, T], [H, T]];
+    case "ascent":  return [[0, T], [H, T + H]];
+    case "descent": return [[0, T], [H, T - H]];
+    case "hill":    return [[0, T], [half, T + half], [H, T]];
+    case "valley":  return [[0, T], [half, T - half], [H, T]];
+    default:        return [[0, T], [H, T]];
+  }
+}
+
+const cv = $("c"), ctx = cv.getContext("2d");
+function shapeAt(pts, t) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i][0]) {
+      const [t0, f0] = pts[i - 1], [t1, f1] = pts[i];
+      return f0 + (f1 - f0) * (t - t0) / Math.max(1e-6, t1 - t0);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+// at = seconds into the session, or null for no dot
+function drawShape(pts, color, at = null) {
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!pts || pts.length < 2) return;
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0] || 1;
+  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+  const span = Math.max(30, hi - lo); const mid = (lo + hi) / 2;
+  lo = mid - span / 2; hi = mid + span / 2;
+  const pad = 10;
+  const X = (t) => pad + (t - t0) / Math.max(1, t1 - t0) * (W - pad * 2);
+  const Y = (v) => H - pad - (v - lo) / (hi - lo) * (H - pad * 2);
+
+  // soft fill under the line, fading down
+  const g = ctx.createLinearGradient(0, pad, 0, H);
+  g.addColorStop(0, color + "55"); g.addColorStop(1, color + "00");
+  ctx.beginPath(); ctx.moveTo(X(pts[0][0]), H);
+  pts.forEach(p => ctx.lineTo(X(p[0]), Y(p[1])));
+  ctx.lineTo(X(pts[pts.length - 1][0]), H); ctx.closePath();
+  ctx.fillStyle = g; ctx.fill();
+
+  ctx.beginPath();
+  pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
+  ctx.lineWidth = 6; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 10;
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // where the session is on the curve
+  if (at != null) {
+    const t = Math.max(t0, Math.min(t1, t0 + at));
+    const x = X(t), y = Y(shapeAt(pts, t));
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,0.8)"; ctx.shadowBlur = 4; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill();
+  }
+}
+
+// Session clock for the dot. The rig's countdown only starts once it's up
+// to temp; until then the dot waits at the start. Between readings it moves
+// on its own so it glides instead of hopping once a second.
+const cur = { pts: null, color: null };
+const sess = { heating: false, counting: false, elapsed: 0, lastCd: null, tick: 0 };
+
+function sessionLand(s, p) {
+  // +10 makes the countdown jump up, so the session is the hold plus
+  // whatever's been added.
+  const hold = ((p && p.hold_time) || 0) + ((s.heating && s.added_time) || 0);
+  const cd = s.countdown || 0;
+  if (!s.heating) { sess.heating = false; sess.counting = false; sess.elapsed = 0; sess.lastCd = null; return; }
+  if (!sess.heating) { sess.heating = true; sess.counting = false; sess.elapsed = 0; sess.tick = performance.now(); }
+  if (!sess.counting && (cd < hold || (sess.lastCd != null && cd < sess.lastCd))) sess.counting = true;
+  // keep the glide honest: snap to the rig's countdown if it drifts
+  if (sess.counting && cd <= hold) {
+    const real = hold - cd;
+    if (Math.abs(real - sess.elapsed) > 1.5) sess.elapsed = real;
+  }
+  sess.lastCd = cd;
+}
+
+let drawnIdle = false;
+function frame(now) {
+  const dt = (now - sess.tick) / 1000; sess.tick = now;
+  if (cur.pts) {
+    if (sess.heating) {
+      if (sess.counting) sess.elapsed += dt;
+      drawShape(cur.pts, cur.color, sess.elapsed);
+      drawnIdle = false;
+    } else if (!drawnIdle) {
+      drawShape(cur.pts, cur.color);
+      drawnIdle = true;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ------------------------------------------------------------- render
+let shownKey = null;   // what's on the card now, to know when to animate
+let live = false;
+let shownP = null;
+const adj = { offset: 0, added: 0 };   // this session's -/+ (°F) and +10 (s)
+
+function paintMeta() {
+  const p = shownP;
+  const off = offsetText(adj.offset), add = adj.added ? "+" + adj.added + "s" : "";
+  $("temp").innerHTML = p && p.temp != null ? `<b>${deg(p.temp)}</b>${off ? ` <em class="adj">${off}</em>` : ""}` : "";
+  $("hold").innerHTML = p && p.hold_time ? `<b>${p.hold_time}s</b> hold${add ? ` <em class="adj">${add}</em>` : ""}` : "";
+}
+
+function fill(n, p) {
+  const color = COLORS[n] || "#ff6b35";
+  document.documentElement.style.setProperty("--accent", color);
+  $("num").textContent = "P" + n;
+  $("name").textContent = (p && p.name) || "Profile " + n;
+  shownP = p;
+  paintMeta();
+  $("mode").textContent = p && p.mode ? (MODE_LABEL[p.mode] || p.mode) : "";
+  [...$("dots").children].forEach((d, i) => d.classList.toggle("on", i + 1 === n));
+  cur.pts = shapeOf(p); cur.color = color; drawnIdle = false;
+}
+
+function land(r) {
+  lastData = Date.now();
+  const s = r && r.state;
+  live = !!(r && r.online) && !!s && !!s.connected;
+  document.body.classList.toggle("gone", !live && !$("note").classList.contains("show"));
+  if (!live) return;
+  document.body.classList.toggle("heating", !!s.heating);
+
+  const n = s.profile;
+  const p = (s.profiles || {})[n] || null;
+  sessionLand(s, p);
+  const offset = s.heating ? (s.temp_offset || 0) : 0;
+  const added = s.heating ? (s.added_time || 0) : 0;
+  const adjChanged = offset !== adj.offset || added !== adj.added;
+  adj.offset = offset; adj.added = added;
+  const key = JSON.stringify([n, p]);
+  if (key === shownKey) { if (adjChanged) paintMeta(); return; }
+  shownKey = key;
+  fill(n, p);   // swaps in place, the colour eases over on its own
+}
+
+function note(msg) {
+  $("note").textContent = msg; $("note").classList.toggle("show", !!msg);
+  $("card").style.visibility = msg ? "hidden" : "";
+  document.body.classList.toggle("gone", !live && !msg);
+}
+
+// ------------------------------------------------------------------ api
+async function poll() {
+  if (!LOCAL && !KEY) { note("Add your key to the URL: obs-profile-card.html?key=skr_..."); return; }
+  try {
+    const r = LOCAL
+      ? await fetch("http://127.0.0.1:" + LOCAL_PORT + "/state", { cache: "no-store" })
+      : await fetch(DB + "/rest/v1/rpc/remote_read_state", {
+          method: "POST", cache: "no-store",
+          headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_key: KEY }),
+        });
+    const data = await r.json().catch(() => ({}));
+    if (LOCAL) {
+      if (!r.ok) { note("Desktop app not reachable on 127.0.0.1:" + LOCAL_PORT + ". Is it running with remote control on?"); return; }
+      note(""); land(data); return;
+    }
+    if (r.status === 401 || r.status === 403 || /bad key/.test(data.message || "")) { note("That key doesn't work. Check it in the app (Social > Profile > Advanced)."); return; }
+    if (!r.ok) { note(data.message || ("Error " + r.status)); return; }
+    note(""); land(data);
+  } catch {
+    live = false; document.body.classList.add("gone");
+  }
+}
+
+async function startCloud() {
+  if (!KEY) { note("Add your key to the URL: ?key=skr_..."); return; }
+  poll();
+  try {
+    const r = await fetch(DB + "/rest/v1/rpc/remote_channel", {
+      method: "POST", cache: "no-store",
+      headers: { apikey: ANON, Authorization: "Bearer " + ANON, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_key: KEY }),
+    });
+    const token = await r.json().catch(() => null);
+    if (r.ok && typeof token === "string" && token && window.supabase) {
+      const sb = window.supabase.createClient(DB, ANON);
+      sb.channel("rig:" + token, { config: { broadcast: { self: false } } })
+        .on("broadcast", { event: "state" }, (m) => { note(""); land(m.payload); })
+        .subscribe();
+    }
+  } catch { /* the resync poll below covers it */ }
+  setInterval(() => { if (!document.hidden && Date.now() - lastData > 25000) poll(); }, 15000);
+}
+
+// ------------------------------------------------------------- demo
+if (DEMO) {
+  const profiles = {
+    1: { name: "Low and slow", temp: 470, mode: "steady", hold_time: 45, curve: null },
+    2: { name: null, temp: 510, mode: "hill", hold_time: 40, curve: null },
+    3: { name: "Flavor chaser", temp: 480, mode: "ascent", hold_time: 35, curve: null },
+    4: { name: "Big cloud", temp: 560, mode: "custom", hold_time: 50,
+         curve: [{ time: 0, temp: 540 }, { time: 15, temp: 580 }, { time: 35, temp: 520 }, { time: 50, temp: 500 }] },
+    5: { name: null, temp: 500, mode: "valley", hold_time: 40, curve: null },
+  };
+  let i = 0;
+  const step = () => {
+    const n = (i % 5) + 1;
+    const heating = i % 3 === 2;
+    land({ online: true, state: { connected: true, heating, profile: n, profiles,
+      temp_offset: heating ? 10 : 0, added_time: heating ? 20 : 0 } });
+    i++;
+  };
+  step(); setInterval(step, 4000);
+} else if (LOCAL) {
+  poll(); setInterval(poll, POLL_MS);
+} else {
+  startCloud();
+}
+</script>
+</body>
+</html>

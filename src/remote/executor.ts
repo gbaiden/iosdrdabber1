@@ -129,6 +129,9 @@ export function snapshot(
     heating: s.heating,
     countdown: s.heating ? s.countdown : 0,
     can_add_time: canAdd,
+    // Seconds added to this session with +10 (10 a press, as the rig reports
+    // it). 0 when not firing.
+    added_time: s.heating ? (s.sessionExtend || 0) * 10 : 0,
     // Quick adjust (SW2-261202+): how far this session is shifted, in °F.
     // null on firmware without it.
     temp_offset: isDec2026(firmwareDate(s.linkFirmware)) ? (s.heating ? s.tempOffset : 0) : null,

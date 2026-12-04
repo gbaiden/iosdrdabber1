@@ -24,6 +24,10 @@
 
   Reads the rig every second and shows exactly what it reports, nothing
   predicted. With no rig connected he just holds the screen showing --.
+
+  While firing, the bubble shows time added with +10 (+10s, +20s ...) and
+  the screen shows the quick adjust from the -/+ (+5°, -10° ...) after the
+  profile, when there is any.
 -->
 <style>
   :root {
@@ -75,6 +79,7 @@
   }
   .prof b { color: var(--temp); }
   body.firing .prof b { color: var(--fire); }
+  .prof .adj { color: var(--fire); }
   #target { display: none; }
 
   /* FIRING bubble above his head. */
@@ -96,6 +101,8 @@
   .bubble .word { color: var(--fire); font-weight: 900; font-size: calc(var(--u) * 7.5); letter-spacing: 0.06em; line-height: 1; -webkit-text-stroke: calc(var(--u) * 0.25) #9a3412; }
   .bubble .count { color: var(--ink); font-weight: 800; font-size: calc(var(--u) * 6.5); line-height: 1; font-variant-numeric: tabular-nums; display: none; }
   .bubble .count.on { display: inline; }
+  .bubble .added { color: var(--fire); font-weight: 800; font-size: calc(var(--u) * 4.6); line-height: 1; font-variant-numeric: tabular-nums; display: none; }
+  .bubble .added.on { display: inline; }
 
   .note {
     position: absolute; left: 4%; right: 4%; top: 30%; display: none; text-align: center; padding: 10px;
@@ -114,7 +121,7 @@
       <div class="prof" id="profile"></div>
       <span id="target"></span>
     </div>
-    <div class="bubble" id="firing"><span class="word">FIRING</span><span class="count" id="count"></span></div>
+    <div class="bubble" id="firing"><span class="word">FIRING</span><span class="count" id="count"></span><span class="added" id="added"></span></div>
     <div class="note" id="note"></div>
   </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0"></script>
@@ -141,6 +148,12 @@ let lastData = 0;   // last time any state arrived (broadcast or poll); drives t
 const $ = (id) => document.getElementById(id);
 $("unit").textContent = CELSIUS ? "°C" : "°F";
 const show = (f) => CELSIUS ? Math.round((f - 32) * 5 / 9) : Math.round(f);
+// Quick adjust, written like the app: °F as is, °C to the nearest 0.5.
+function offsetText(f) {
+  if (!f) return "";
+  const v = CELSIUS ? Math.round(f * 5 / 9 * 2) / 2 : f;
+  return (v > 0 ? "+" : "\u2212") + Math.abs(v) + "°";
+}
 
 // Mode shapes, same as the app draws them (src/services/curveShapes.ts).
 // Only the demo's pretend rig uses these; the real overlay never predicts.
@@ -177,6 +190,8 @@ const sim = {
   heating: false,
   countdown: 0,        // as the rig reported it
   reached: false,      // countdown has started dropping
+  offset: 0,           // quick adjust this session, °F (-/+)
+  added: 0,            // seconds added with +10 this session
   profile: null, profileData: null, idleTarget: null,
 };
 
@@ -201,6 +216,8 @@ function land(r) {
   sim.heating = !!s.heating;
   sim.countdown = cd;
   sim.temp = s.temperature;
+  sim.offset = s.heating ? (s.temp_offset || 0) : 0;
+  sim.added = s.heating ? (s.added_time || 0) : 0;
 
   push(sim.temp, sim.idleTarget, wasLive ? POLL_MS : 0);
   paintText();
@@ -325,9 +342,13 @@ function paintText() {
   $("firing").classList.toggle("on", sim.live && sim.heating);
   $("count").classList.toggle("on", sim.live && sim.heating && sim.reached);
   $("count").textContent = sim.countdown + "s";
+  $("added").classList.toggle("on", sim.live && sim.heating && sim.added > 0);
+  $("added").textContent = "+" + sim.added + "s";
   const p = sim.profileData;
   const mode = p && p.mode ? p.mode[0].toUpperCase() + p.mode.slice(1) : "";
-  $("profile").innerHTML = sim.live && sim.profile ? `<b>P${sim.profile}</b> ${mode}` : "";
+  const adj = sim.live && sim.heating ? offsetText(sim.offset) : "";
+  $("profile").innerHTML = sim.live && sim.profile
+    ? `<b>P${sim.profile}</b> ${mode}${adj ? ` <span class="adj">${adj}</span>` : ""}` : "";
   const tgt = targetNow();
   $("target").innerHTML = sim.live && tgt != null ? `${sim.heating ? "Target" : "Set"} <b>${show(tgt)}°</b>` : "";
 }
@@ -336,14 +357,17 @@ function paintText() {
 // A pretend rig: a Hill session, cooling back to room temp, then a short
 // disconnect, on a loop. Readings every second like the real thing.
 if (DEMO) {
-  const fake = { temp: 72, heating: false, countdown: 0, reached: false, t: 0, set: 450, hold: 40, mode: "hill" };
+  const fake = { temp: 72, heating: false, countdown: 0, reached: false, t: 0, set: 450, hold: 40, mode: "hill", offset: 0, added: 0 };
   let clock = 0;
   setInterval(() => {
     clock++;
     const shape = shapeOf({ temp: fake.set, mode: fake.mode, hold_time: fake.hold });
-    if (!fake.heating && clock % 150 === 6) { fake.heating = true; fake.countdown = fake.hold; fake.reached = false; fake.t = 0; }
+    if (!fake.heating && clock % 150 === 6) { fake.heating = true; fake.countdown = fake.hold; fake.reached = false; fake.t = 0; fake.offset = 0; fake.added = 0; }
     if (fake.heating) {
-      const tgt = fake.reached ? shapeAt(shape, fake.t) : fake.set;
+      // a couple of taps on + early on, and one +10 near the end
+      if (fake.reached && (fake.t === 4 || fake.t === 8)) fake.offset += 5;
+      if (fake.reached && fake.countdown === 12 && !fake.added) { fake.countdown += 10; fake.added = 10; }
+      const tgt = (fake.reached ? shapeAt(shape, fake.t) : fake.set) + fake.offset;
       const dd = tgt - fake.temp;
       fake.temp += dd > 0 ? Math.min(11, dd * 0.45 + 0.5) : Math.max(-3, dd * 0.5);
       if (!fake.reached && Math.abs(fake.set - fake.temp) < 5) fake.reached = true;
@@ -356,7 +380,7 @@ if (DEMO) {
     land({
       online: true, updated_at: new Date(Date.now() - 1500).toISOString(),
       state: { connected: !off, temperature: Math.round(fake.temp), target_temp: fake.set, heating: fake.heating,
-        countdown: fake.countdown, profile: 1,
+        countdown: fake.countdown, profile: 1, temp_offset: fake.heating ? fake.offset : 0, added_time: fake.heating ? fake.added : 0,
         profiles: { 1: { temp: fake.set, mode: fake.mode, hold_time: fake.hold, curve: null } } },
     });
   }, POLL_MS);

@@ -160,7 +160,8 @@ tight poll loop will. That throttle is deliberate:
 mid-session. `quick_adjust` is the app's -/+ while firing: each call shifts the
 running session 5 °F (the whole profile, Custom curves included), up to ±50 °F,
 and the rig drops it when the session ends. State has `temp_offset` (°F, `null`
-on firmware without quick adjust).
+on firmware without quick adjust) and `added_time` (seconds added with
+`add_time` or the app's +10 this session, 10 a press, 0 when not firing).
 These rules are identical on Local and Cloud.
 
 Every command also needs the rig connected and done loading, and is refused
