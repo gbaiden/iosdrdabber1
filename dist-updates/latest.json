@@ -1,6 +1,6 @@
 {
-  "versionCode": 35,
-  "versionName": "1.4.2",
-  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.4.2.apk",
-  "changelog": "• New Calm light mode\n• The Halloween light themes stay on rigs with the December firmware, next to the Christmas ones\n• The home screen name now matches the install screen: Skrunk Switch Controller"
+  "versionCode": 36,
+  "versionName": "1.4.3",
+  "apkUrl": "https://update.skrunk.org/apks/skrunkcontrollerv1.4.3.apk",
+  "changelog": "• The top of the app no longer sits under the clock and battery, and the bottom bar no longer sits under the gesture bar\n• Remote API: added_time in the state, the seconds +10 has added to the session"
 }
