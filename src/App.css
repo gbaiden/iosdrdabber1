@@ -2208,24 +2208,34 @@ html.hw .fire-btn, html.hw .fire-btn-heating { position: relative; z-index: 1; }
   background: transparent;
 }
 
-/* ===== iPhone app: status bar + home indicator =====
-   index.html sets viewport-fit=cover, so iOS reports how much of the screen
-   the status bar (top) and home indicator (bottom) cover. html.ios is set in
-   main.tsx only inside the iOS app. */
-html.ios #root { padding-top: env(safe-area-inset-top, 0px); }
-html.ios .social-view { padding-top: env(safe-area-inset-top, 0px); }
-html.ios { --sab: env(safe-area-inset-bottom, 0px); }
-html.ios .bottom-nav { padding-bottom: calc(8px + var(--sab)); }
+/* ===== Phone apps: status bar + home indicator / gesture bar =====
+   index.html sets viewport-fit=cover, so the phone reports how much of the
+   screen the status bar (top) and home indicator or gesture bar (bottom)
+   cover. html.ios / html.android are set in main.tsx only inside the apps.
+   --sat / --sab hold the two insets. iOS reads env() as before. Android reads
+   Capacitor's --safe-area-inset-* first: it's the real inset when the page
+   has to pad itself (WebView 140+), and 0 on an older WebView, where
+   Capacitor pads the WebView natively, so nothing is padded twice. */
+html.ios { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+html.android {
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+html.ios #root, html.android #root { padding-top: var(--sat); }
+html.ios .social-view, html.android .social-view { padding-top: var(--sat); }
+html.ios .bottom-nav, html.android .bottom-nav { padding-bottom: calc(8px + var(--sab)); }
 /* Centred on the links, not on the bar plus the home indicator's padding. */
-html.ios .bottom-nav:not(.hidden) .bottom-nav-toggle { top: calc(50% - var(--sab) / 2); }
+html.ios .bottom-nav:not(.hidden) .bottom-nav-toggle,
+html.android .bottom-nav:not(.hidden) .bottom-nav-toggle { top: calc(50% - var(--sab) / 2); }
 /* Tucked away, the whole bar still slides off screen (stopping it short left
    a strip of it showing); only the handle is lifted above the home indicator,
    as a small floating tab. */
-html.ios .bottom-nav.hidden .bottom-nav-toggle {
+html.ios .bottom-nav.hidden .bottom-nav-toggle,
+html.android .bottom-nav.hidden .bottom-nav-toggle {
   bottom: calc(100% + var(--sab));
   border-radius: var(--r-md); border-bottom: 1px solid var(--line);
 }
-html.ios .hspider { top: env(safe-area-inset-top, 0px); }
+html.ios .hspider, html.android .hspider { top: var(--sat); }
 
 /* ===== Session ring around FIRE (components/FireRing.tsx) =====
    The wrapper shrink-wraps the button, so the ring follows --fire-size and
